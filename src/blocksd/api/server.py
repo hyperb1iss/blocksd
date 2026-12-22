@@ -348,9 +348,7 @@ class WebServer(_ApiTransport):
                 return
 
             if request.is_websocket_upgrade and request.path == "/ws":
-                if not websocket_origin_allowed(
-                    request, self._host, self._port, self._allowed_origins
-                ):
+                if not websocket_origin_allowed(request, self._host, self._allowed_origins):
                     writer.write(
                         http_response(403, b"Open the dashboard on this server to control devices.")
                     )
