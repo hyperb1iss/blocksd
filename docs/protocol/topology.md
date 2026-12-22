@@ -64,7 +64,7 @@ graph TD
     end
 ```
 
-The master block is always the USB-connected device (topology index 0). All other blocks in the mesh are DNA-connected through the master. Messages to non-master blocks are routed through the master automatically.
+The master block is always the USB-connected device. Index 0 reaches it, although the index it reports for itself is often different. All other blocks in the mesh are DNA-connected through the master. Messages to non-master blocks are routed through the master automatically.
 
 ### Ping Intervals
 

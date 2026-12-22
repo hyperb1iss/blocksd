@@ -49,7 +49,7 @@ MIDI is a 7-bit protocol: byte values above 127 are reserved for status messages
 
 ### Topology Indexing
 
-Each device in a connected topology gets a 7-bit index. Index 0 is the master (USB-connected) device. DNA-connected devices get indices 1+. The broadcast index `63` addresses all devices.
+Each device in a connected topology reports a 7-bit index, and its messages to the host carry that index. The master (USB-connected) device can report any value: a LUMI Keys on firmware 1.3.9 has been seen at 22 and a ROLI Piano M at 63. Packets sent to index 0 reach the master whatever it reports. The SDK reserves index `63` for broadcasts, and a master that reports 63 does not answer program events or config requests sent there, so blocksd addresses it as 0.
 
 ### Bidirectional Messages
 

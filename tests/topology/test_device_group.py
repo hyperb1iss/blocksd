@@ -12,6 +12,8 @@ from blocksd.protocol.constants import (
     ROLI_SYSEX_HEADER,
     SERIAL_DUMP_REQUEST,
     SERIAL_DUMP_RESPONSE_HEADER,
+    TOPOLOGY_INDEX_BROADCAST,
+    TOPOLOGY_INDEX_MASTER,
     BitSize,
     MessageFromDevice,
     MessageFromHost,
@@ -79,6 +81,7 @@ def _build_topology_packet(
     connections: list[tuple[int, int, int, int]] | None = None,
     packet_timestamp: int = 1000,
     battery_level: int = 20,
+    indexes: list[int] | None = None,
 ) -> bytes:
     """Build a fake device→host topology packet."""
     w = Packed7BitWriter(1024)
@@ -90,7 +93,7 @@ def _build_topology_packet(
     w.write_bits(len(serials), BitSize.DEVICE_COUNT)
     w.write_bits(len(connections or []), BitSize.CONNECTION_COUNT)
 
-    for idx, serial in enumerate(serials):
+    for idx, serial in zip(indexes or range(len(serials)), serials, strict=True):
         padded = serial.ljust(16, "\x00")
         for ch in padded:
             w.write_bits(ord(ch), BitSize.SERIAL_CHAR)
@@ -382,6 +385,63 @@ class TestAPIActivation:
 
         # Should have sent endAPIMode + beginAPIMode
         assert len(conn.sent) == 2
+
+
+class TestBroadcastIndexedMaster:
+    """A lone USB keyboard can report index 63, which firmware treats as broadcast."""
+
+    def _group(
+        self, serials: list[str], indexes: list[int], connections: list[tuple[int, int, int, int]]
+    ) -> tuple[DeviceGroup, MockMidiConnection]:
+        conn = MockMidiConnection()
+        group = DeviceGroup(conn)
+        group._handle_serial_response(_build_serial_response(serials[0]))
+        group._process_message(_build_topology_packet(serials, connections, indexes=indexes))
+        conn.sent.clear()
+        return group, conn
+
+    def test_every_packet_reaches_the_master_alias(self) -> None:
+        group, conn = self._group(["LKB0000000000001"], [TOPOLOGY_INDEX_BROADCAST], [])
+        uid = group._uid_from_serial("LKB0000000000001")
+
+        group._start_api_on_unconnected()
+        group._process_message(_build_ack_packet(TOPOLOGY_INDEX_BROADCAST))
+        assert group.get_heap(uid) is not None  # The reply was matched by its reported index.
+        group._send_pings(group._pings[uid].last_ping_sent + 1)
+        assert group.set_config(uid, 4, 0) is False  # No readback yet, so nothing is sent.
+        group.on_config_update(TOPOLOGY_INDEX_BROADCAST, 4, 0, -4, 5)
+        assert group.set_config(uid, 4, 1)
+        group.on_device_version(TOPOLOGY_INDEX_BROADCAST, "1.3.9")
+        assert group.set_key_led_data(uid, bytes(48))
+        group.reset_program(uid)
+
+        assert len(conn.sent) >= 9
+        assert {packet[len(ROLI_SYSEX_HEADER)] for packet in conn.sent} == {TOPOLOGY_INDEX_MASTER}
+
+    def test_renderer_becomes_ready(self) -> None:
+        group, conn = self._group(["LKB0000000000001"], [TOPOLOGY_INDEX_BROADCAST], [])
+        uid = group._uid_from_serial("LKB0000000000001")
+        group._process_message(_build_ack_packet(TOPOLOGY_INDEX_BROADCAST))
+        group.on_device_version(TOPOLOGY_INDEX_BROADCAST, "1.3.9")
+        conn.sent.clear()
+        assert group.set_key_led_data(uid, bytes(48))
+        query = None
+        for packet in conn.sent:  # ACKing appends follow-up packets while iterating.
+            reader = Packed7BitReader(packet[6:-2])
+            kind = reader.read_bits(BitSize.MESSAGE_TYPE)
+            if kind == MessageFromHost.SHARED_DATA_CHANGE:
+                index = reader.read_bits(BitSize.PACKET_INDEX)
+                group._process_message(_build_ack_packet(TOPOLOGY_INDEX_BROADCAST, index))
+            elif kind == MessageFromHost.PROGRAM_EVENT:
+                assert packet[len(ROLI_SYSEX_HEADER)] == TOPOLOGY_INDEX_MASTER
+                query = (reader.read_bits(32), reader.read_bits(32), reader.read_bits(32))
+        assert query is not None
+        group.on_program_event(TOPOLOGY_INDEX_BROADCAST, 0, query)
+        assert group.program_status(uid).state == "ready"
+
+    def test_other_indexes_are_used_as_reported(self) -> None:
+        group, _ = self._group(["LKB0000000000001", "LPM0000000000002"], [22, 1], [(22, 0, 1, 0)])
+        assert sorted(dev.address for dev in group._devices.values()) == [1, 22]
 
 
 class TestButtonEvents:
