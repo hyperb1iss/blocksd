@@ -13,6 +13,7 @@ MAC_PREFIX = b"48:B6:20:"
 # ── Protocol Constants ─────────────────────────────────────────────────────────
 
 PROTOCOL_VERSION = 1
+TOPOLOGY_INDEX_MASTER = 0  # Host→device alias for the USB block, whatever index it reports
 TOPOLOGY_INDEX_BROADCAST = 63
 API_MODE_PING_TIMEOUT_MS = 5000
 MASTER_PING_INTERVAL_MS = 400

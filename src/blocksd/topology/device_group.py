@@ -45,7 +45,7 @@ from blocksd.protocol.builder import (
     build_program_event,
     build_request_topology,
 )
-from blocksd.protocol.constants import SERIAL_DUMP_REQUEST, BitSize
+from blocksd.protocol.constants import SERIAL_DUMP_REQUEST, TOPOLOGY_INDEX_MASTER, BitSize
 from blocksd.protocol.decoder import decode_packet
 from blocksd.protocol.remote_heap import RemoteHeap
 from blocksd.protocol.serial import is_serial_response, parse_serial_response
@@ -232,7 +232,7 @@ class DeviceGroup:
     def _send_topology_request(self) -> None:
         self._topology_requests_sent += 1
         self._last_topology_request = time.monotonic()
-        self.conn.send(build_request_topology(0))
+        self.conn.send(build_request_topology(TOPOLOGY_INDEX_MASTER))
 
     # ── API mode management ───────────────────────────────────────────────
 
@@ -254,9 +254,9 @@ class DeviceGroup:
                     dev.serial,
                     dev.topology_index,
                 )
-                self.conn.send(build_end_api_mode(dev.topology_index))
+                self.conn.send(build_end_api_mode(dev.address))
                 self._end_api_sent.add(dev.uid)
-            self.conn.send(build_begin_api_mode(dev.topology_index))
+            self.conn.send(build_begin_api_mode(dev.address))
 
     def _send_pings(self, now: float) -> None:
         """Send periodic pings to keep devices alive.
@@ -272,7 +272,7 @@ class DeviceGroup:
                 continue
             interval = MASTER_PING_INTERVAL if dev.is_master else DNA_PING_INTERVAL
             if now - ping.last_ping_sent > interval:
-                self.conn.send(build_ping(dev.topology_index))
+                self.conn.send(build_ping(dev.address))
                 ping.last_ping_sent = now
 
     def _check_api_timeouts(self, now: float) -> None:
@@ -355,14 +355,14 @@ class DeviceGroup:
             raise ValueError("Device is not ready")
         if uid in self._compiling:
             raise ValueError("Wait for compilation to finish before restoring the saved program")
-        if not self.conn.send(build_end_api_mode(dev.topology_index)):
+        if not self.conn.send(build_end_api_mode(dev.address)):
             raise OSError("Could not request the saved program")
         # Once API mode ends, old packets must never overwrite the saved program.
         heap.reset()
         self._led_programs.pop(uid, None)
         self._custom_programs.pop(uid, None)
         self._clear_program_settings(uid)
-        if not self.conn.send(build_begin_api_mode(dev.topology_index)):
+        if not self.conn.send(build_begin_api_mode(dev.address)):
             self._remove_device(uid)
             self._schedule_topology_request()
             raise OSError(
@@ -439,14 +439,14 @@ class DeviceGroup:
             upload.advance()
 
         if (program := self._led_programs.get(uid)) and (query := program.advance(now)):
-            self.conn.send(build_program_event(dev.topology_index, query))
+            self.conn.send(build_program_event(dev.address, query))
 
         retransmit = heap.get_retransmit(now)
         if retransmit is not None:
             self.conn.send(retransmit)
 
         while True:
-            packet = heap.send_changes(dev.topology_index, now)
+            packet = heap.send_changes(dev.address, now)
             if packet is None:
                 break
             self.conn.send(packet)
@@ -476,16 +476,16 @@ class DeviceGroup:
             return False
         from blocksd.protocol.builder import build_config_set
 
-        if not self.conn.send(build_config_set(dev.topology_index, item, value)):
+        if not self.conn.send(build_config_set(dev.address, item, value)):
             return False
-        return self.conn.send(build_config_request(dev.topology_index, item))
+        return self.conn.send(build_config_request(dev.address, item))
 
     def request_config_sync(self, uid: int) -> bool:
         """Ask an API-connected device to report its active system settings."""
         dev = self._devices.get(uid)
         if dev is None or uid not in self._pings:
             return False
-        return self.conn.send(build_config_request_factory_sync(dev.topology_index))
+        return self.conn.send(build_config_request_factory_sync(dev.address))
 
     # ── Device management ─────────────────────────────────────────────────
 

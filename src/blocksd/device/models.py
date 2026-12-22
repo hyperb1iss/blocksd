@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from blocksd.protocol.constants import TOPOLOGY_INDEX_BROADCAST, TOPOLOGY_INDEX_MASTER
+
 
 class BlockType(StrEnum):
     LIGHTPAD = "Lightpad Block"
@@ -32,6 +34,19 @@ class DeviceInfo:
     battery_charging: bool = False
     is_master: bool = False
     master_uid: int = 0
+
+    @property
+    def address(self) -> int:
+        """Topology index to put on packets sent to this device.
+
+        The SDK reserves index 63 for broadcasts, yet a USB block can report it
+        as its own. Program events and config requests sent there go unanswered,
+        so reach that block through index 0, which the master accepts for all
+        traffic. Replies still carry the reported ``topology_index``.
+        """
+        if self.is_master and self.topology_index == TOPOLOGY_INDEX_BROADCAST:
+            return TOPOLOGY_INDEX_MASTER
+        return self.topology_index
 
 
 @dataclass
