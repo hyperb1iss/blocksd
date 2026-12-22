@@ -145,6 +145,21 @@ def test_browser_origin(origin, host, allowed):
     assert websocket_origin_allowed(HttpRequest("GET", "/ws", headers), "127.0.0.1") is allowed
 
 
+@pytest.mark.parametrize("bound_host", ["127.0.0.1", "localhost", "0.0.0.0"])  # noqa: S104
+@pytest.mark.parametrize("host", ["127.0.0.1:9010", "localhost:9010", "192.168.1.10:9010"])
+def test_listed_app_origin(bound_host, host):
+    from blocksd.api.http import websocket_origin_allowed
+
+    def allowed(origin: str, *listed: str) -> bool:
+        request = HttpRequest("GET", "/ws", {"host": host, "origin": origin})
+        return websocket_origin_allowed(request, bound_host, listed)
+
+    assert allowed("example-app://app", "example-app://app")
+    assert not allowed("example-app://app")
+    assert not allowed("example-app://other", "example-app://app")
+    assert not allowed("example-app://app.evil", "example-app://app")
+
+
 @pytest.mark.parametrize(
     ("bound_host", "host", "allowed"),
     [

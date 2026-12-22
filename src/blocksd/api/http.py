@@ -99,14 +99,17 @@ def ws_upgrade_response(key: str) -> bytes:
     ).encode()
 
 
-def websocket_origin_allowed(request: HttpRequest, bound_host: str) -> bool:
+def websocket_origin_allowed(
+    request: HttpRequest, bound_host: str, allowed_origins: tuple[str, ...] = ()
+) -> bool:
     """Keep browser device writes on the dashboard's own origin.
 
-    Native clients need not send Origin. Browser hosts must be IP literals,
-    localhost, or the configured hostname to prevent DNS rebinding.
+    Native clients need not send Origin, and origins the user listed are
+    trusted as they are. Other browser hosts must be IP literals, localhost,
+    or the configured hostname to prevent DNS rebinding.
     """
     origin = request.headers.get("origin")
-    if origin is None:
+    if origin is None or origin in allowed_origins:
         return True
     try:
         parsed = urlsplit(origin)
