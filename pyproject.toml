@@ -196,4 +196,5 @@ include = ["src/blocksd/device/connection.py", "src/blocksd/topology/detector.py
 
 [tool.ty.overrides.rules]
 import-not-found = "ignore"
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-module-member = "ignore"
