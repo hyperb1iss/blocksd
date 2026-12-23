@@ -15,6 +15,8 @@ blocksd tray
 
 With pip, use `pip install 'blocksd[tray]'`. The extra adds one small package, `dbus-fast`.
 
+If you installed blocksd from the AUR, install `python-dbus-fast` with pacman instead.
+
 ## Desktop support
 
 | Desktop                           | Setup                                                                                                  |

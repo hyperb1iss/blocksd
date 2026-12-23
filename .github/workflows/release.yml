@@ -101,7 +101,7 @@ jobs:
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           sed -i "s/^version = .*/version = \"$VERSION\"/" pyproject.toml
-          sed -i "s/^pkgver=.*/pkgver=$VERSION/" packaging/aur/blocksd/PKGBUILD
+          sed -i "s/^pkgver=.*/pkgver=$VERSION/; s/^pkgrel=.*/pkgrel=1/" packaging/aur/blocksd/PKGBUILD
           uv lock
           echo "Updated pyproject.toml + PKGBUILD to $VERSION"
 
