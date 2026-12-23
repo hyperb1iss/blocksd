@@ -88,16 +88,24 @@ class TopologyManager:
 
     @property
     def connections(self) -> list[DeviceConnection]:
-        """Links between the listed devices, from the connections that listed them."""
-        devices = self.devices
+        """Links between devices, each from one connection.
+
+        A connection that no longer hears from either end may remember a link
+        whose devices have since moved, so it counts only while they answer
+        nowhere else.
+        """
+        ready = {device.uid for device in self.devices if device.ready}
         links: list[DeviceConnection] = []
+        seen: set[frozenset[int]] = set()
         for group in self.groups:
-            uids = {own.uid for own in group.topology.devices if any(own is dev for dev in devices)}
-            links.extend(
-                link
-                for link in group.topology.connections
-                if link.device1_uid in uids and link.device2_uid in uids
-            )
+            joined: set[frozenset[int]] = set()
+            for link in group.topology.connections:
+                ends = frozenset((link.device1_uid, link.device2_uid))
+                current = any(map(group.is_answering, ends)) or ends.isdisjoint(ready)
+                if current and ends not in seen:
+                    links.append(link)
+                    joined.add(ends)
+            seen |= joined  # two Blocks can be joined at two ports
         return links
 
     @property

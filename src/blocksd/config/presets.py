@@ -148,7 +148,7 @@ class PresetService:
     def __init__(self, manager: TopologyManager, store: PresetStore) -> None:
         self.manager = manager
         self.store = store
-        self._restore_attempted: dict[int, DeviceGroup] = {}
+        self._restore_attempted: dict[int, set[DeviceGroup]] = {}
         self._started = False
 
     def start(self) -> None:
@@ -240,22 +240,25 @@ class PresetService:
             raise ValueError("Device is not connected")
         return device
 
-    def _connection_session(self, uid: int) -> DeviceGroup | None:
-        """The connection on which a device answers, or else the first that lists it."""
-        listing = (
+    def _connections(self, uid: int) -> set[DeviceGroup]:
+        """The connections on which a device answers, or else those that list it."""
+        listing = {
             group
             for group in self.manager.groups
             if any(device.uid == uid for device in group.topology.devices)
-        )
-        return max(listing, key=lambda group: group.is_answering(uid), default=None)
+        }
+        return {group for group in listing if group.is_answering(uid)} or listing
 
     def _mark_attempted(self, uid: int) -> None:
-        if group := self._connection_session(uid):
-            self._restore_attempted[uid] = group
+        self._restore_attempted[uid] = self._connections(uid)
 
     def _on_config(self, uid: int, _value: ConfigValue) -> None:
-        group = self._connection_session(uid)
-        if group is None or self._restore_attempted.get(uid) is group:
+        connections = self._connections(uid)
+        if not connections:
+            return
+        if connections & self._restore_attempted.get(uid, set()):
+            # Still connected. Another cable that lists the device may have come or gone.
+            self._restore_attempted[uid] = connections
             return
         device = self.manager.find_device(uid)
         if device is None:
@@ -266,7 +269,7 @@ class PresetService:
         values = self.manager.get_config(uid)
         if any(v.item not in values or not values[v.item].has_range for v in preset.values):
             return
-        self._restore_attempted[uid] = group
+        self._restore_attempted[uid] = connections
         try:
             self.apply(uid, preset.id)
         except ValueError:

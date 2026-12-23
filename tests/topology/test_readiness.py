@@ -401,3 +401,65 @@ def test_a_block_moved_off_a_dead_port_is_listed_once(rig: Rig, tmp_path: Path) 
     moved.on_config_update(0, 2, 4, 0, 5)
     assert cable.sent == []
     assert rig.manager.get_config(lightpad)[2].value == 4
+
+
+def _listed_by(manager: TopologyManager, serials: list[str], answering: list[str]) -> DeviceGroup:
+    """Another connection that lists *serials*, joined at two ports as real Blocks can be."""
+    group = DeviceGroup(MockMidiConnection())
+    group.on_config_changed = manager.on_config_changed
+    group.state = GroupState.REQUESTING_TOPOLOGY
+    group._process_message(_build_topology_packet(serials, [(0, 0, 1, 0), (0, 1, 1, 1)]))
+    for serial in answering:
+        group._process_message(_build_ack_packet(serials.index(serial)))
+    return group
+
+
+@pytest.mark.parametrize("both_answer_everywhere", [True, False])
+def test_joined_blocks_on_two_cables_keep_their_links(both_answer_everywhere: bool) -> None:
+    manager = TopologyManager()
+    for name, serials in (("keyboard", SERIALS), ("lightpad", SERIALS[::-1])):
+        answering = serials if both_answer_everywhere else serials[:1]
+        manager._groups[name] = Mock(group=_listed_by(manager, serials, answering))
+
+    assert {device.serial: device.ready for device in manager.devices} == {
+        KEYBOARD: True,
+        LIGHTPAD: True,
+    }
+    assert len(manager.connections) == 2
+
+
+def test_a_second_cable_that_comes_and_goes_does_not_restore_a_preset(tmp_path: Path) -> None:
+    manager = TopologyManager()
+    keyboard = _listed_by(manager, SERIALS, SERIALS)
+    lightpad = _listed_by(manager, SERIALS[::-1], SERIALS[::-1])
+    manager._groups |= {"keyboard": Mock(group=keyboard), "lightpad": Mock(group=lightpad)}
+    presets = PresetService(manager, PresetStore(tmp_path / "presets.json"))
+    presets.apply = Mock()  # type: ignore[method-assign]
+    presets.start()
+    uid = lightpad._uid_from_serial(LIGHTPAD)
+
+    def report(group: DeviceGroup, value: int) -> None:
+        index = next(d.topology_index for d in group.topology.devices if d.uid == uid)
+        group.on_config_update(index, 2, value, 0, 5)
+
+    keyboard.on_config_factory_sync_reset(1)
+    report(keyboard, 1)
+    keyboard.on_config_factory_sync_end(1)
+    presets.save(uid, "mine", auto_restore=True)
+
+    keyboard._remove_device(uid)
+    report(lightpad, 4)
+    reopened = _listed_by(manager, SERIALS, SERIALS)
+    manager._groups["keyboard"] = Mock(group=reopened)
+    report(reopened, 4)
+    del manager._groups["lightpad"]
+    report(reopened, 4)
+    presets.apply.assert_not_called()
+
+    # Moved to another cable while the old one still lists it: a new connection.
+    reopened._remove_device(uid)
+    moved = _listed_by(manager, [LIGHTPAD, KEYBOARD], [LIGHTPAD])
+    manager._groups["lightpad"] = Mock(group=moved)
+    report(moved, 4)
+    report(moved, 4)
+    presets.apply.assert_called_once()
