@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
+import concurrent.futures
+import functools
 import logging
+import os
 import signal
 import tempfile
 import threading
@@ -17,10 +19,10 @@ from typing import TYPE_CHECKING, Any
 from blocksd.cli.client import ClientError, DaemonClient
 from blocksd.cli.install import ServiceState, control_service, service_state
 from blocksd.tray import sni
-from blocksd.tray.state import Action, Daemon, Device, State, apply_event, headline, menu
+from blocksd.tray.state import Action, Daemon, Device, State, headline, menu
 
 if TYPE_CHECKING:
-    from collections.abc import Coroutine, Generator
+    from collections.abc import Callable, Coroutine, Generator
 
     from dbus_fast.aio import MessageBus
 
@@ -36,38 +38,70 @@ class AlreadyRunningError(Exception):
 
 
 def watch_daemon(socket: Path | None, stopped: threading.Event) -> Generator[Daemon]:
-    """Yield the daemon's state on every change, across restarts, until stopped."""
+    """Yield the daemon's state on every event, or on every retry while it is offline."""
     reported = ""
     while not stopped.is_set():
         try:
             with DaemonClient(socket) as client:
                 client.request("subscribe", events=["device", "topology"])
                 dashboard = client.request("ping").get("web_url")
-                records = client.request("discover")["devices"]
-                devices = tuple(Device.from_wire(record) for record in records)
-                daemon = Daemon(True, dashboard, devices, _service())
+                devices = _devices(client)
                 reported = ""
-                yield daemon
-                for event in client.events():
-                    daemon = replace(daemon, devices=apply_event(daemon.devices, event))
-                    yield daemon
-        # A config file that cannot be read stops the daemon as well.
-        except (ClientError, OSError, ValueError) as exc:
+                yield Daemon(True, dashboard, devices, _service())
+                # An event describes one USB connection. Only the full list says
+                # whether a Block that left it still answers on another.
+                for _ in client.events():
+                    yield Daemon(True, dashboard, _devices(client), _service())
+        except ClientError as exc:
             if stopped.is_set():
                 return
             if str(exc) != reported:
                 reported = str(exc)
                 log.warning("%s", reported)
-                yield Daemon(service=_service())
+            yield Daemon(service=_service())
         stopped.wait(_RECONNECT_SECONDS)
+
+
+def _devices(client: DaemonClient) -> tuple[Device, ...]:
+    try:
+        records = client.request("discover")["devices"]
+        return tuple(Device.from_wire(record) for record in records)
+    except (AttributeError, KeyError, TypeError) as exc:
+        raise ClientError(f"The daemon sent a device list this tray cannot read: {exc!r}") from exc
 
 
 def _service() -> ServiceState:
     try:
         return service_state()
     except (OSError, RuntimeError) as exc:
-        log.warning("Cannot query the blocksd service: %s", exc)
+        _warn_once(f"Cannot query the blocksd service: {exc}")
         return ServiceState.MISSING
+
+
+@functools.cache
+def _warn_once(message: str) -> None:
+    """Log a condition that every retry would otherwise repeat."""
+    log.warning("%s", message)
+
+
+def _perform(action: Action) -> ServiceState:
+    control_service(action)
+    return _service()
+
+
+def _in_thread[T](work: Callable[..., T], *args: object) -> asyncio.Future[T]:
+    """Run blocking work without delaying exit, which asyncio.to_thread would."""
+    result: concurrent.futures.Future[T] = concurrent.futures.Future()
+    result.set_running_or_notify_cancel()
+
+    def run() -> None:
+        try:
+            result.set_result(work(*args))
+        except Exception as exc:  # noqa: BLE001 - raised again where it is awaited
+            result.set_exception(exc)
+
+    threading.Thread(target=run, name="blocksd-tray", daemon=True).start()
+    return asyncio.wrap_future(result)
 
 
 class Companion:
@@ -76,6 +110,7 @@ class Companion:
     def __init__(self, bus: MessageBus, icons: Path) -> None:
         self._bus = bus
         self._state = State()
+        self._observed = asyncio.Event()
         self._tasks: set[asyncio.Task[None]] = set()
         self.menu = sni.Menu(self.act)
         self.item = sni.Item(icons, _ICON_OFFLINE, headline(self._state))
@@ -83,9 +118,11 @@ class Companion:
 
     def observe(self, daemon: Daemon) -> None:
         state = replace(self._state, daemon=daemon)
-        if daemon.online != self._state.daemon.online:
+        wanted_online = state.failed is not Action.STOP
+        if daemon.online != self._state.daemon.online and daemon.online is wanted_online:
             state = replace(state, failed=None)
         self._show(state)
+        self._observed.set()
 
     def act(self, action: Action) -> None:
         if action is Action.QUIT:
@@ -93,19 +130,39 @@ class Companion:
             asyncio.get_running_loop().call_soon(self._bus.disconnect)
         elif action is Action.DASHBOARD:
             if url := self._state.daemon.dashboard:
-                self._start(asyncio.to_thread(_open, url))
+                self._start(self._open(url))
         elif self._state.pending is None:
             self._show(replace(self._state, pending=action, failed=None))
             self._start(self._control(action))
 
+    async def _open(self, url: str) -> None:
+        if not await _in_thread(webbrowser.open, url):
+            log.warning("No browser could open %s", url)
+
     async def _control(self, action: Action) -> None:
         failed = None
         try:
-            await asyncio.to_thread(control_service, action)
+            service = await _in_thread(_perform, action)
         except (OSError, RuntimeError) as exc:
             log.warning("%s", exc)
             failed = action
+        else:
+            daemon = replace(self._state.daemon, service=service)
+            self._show(replace(self._state, daemon=daemon))
+            if action is not Action.STOP and not await self._comes_online():
+                log.warning("The service started, but the daemon does not answer.")
+                failed = action
         self._show(replace(self._state, pending=None, failed=failed))
+
+    async def _comes_online(self) -> bool:
+        """Whether the daemon answers now that systemd reports it ready."""
+        # A check that was under way can predate the start, so the second decides.
+        for _ in range(2):
+            if self._state.daemon.online:
+                break
+            self._observed.clear()
+            await self._observed.wait()
+        return self._state.daemon.online
 
     def _start(self, work: Coroutine[Any, Any, None]) -> None:
         task = asyncio.create_task(work)
@@ -118,11 +175,6 @@ class Companion:
         self.item.show(_ICON if state.daemon.online else _ICON_OFFLINE, headline(state))
 
 
-def _open(url: str) -> None:
-    if not webbrowser.open(url):
-        log.warning("No browser could open %s", url)
-
-
 def _write_icons(directory: Path) -> None:
     """Derive the offline icon from the one shipped logo."""
     logo = resources.files("blocksd.tray").joinpath("blocksd.svg").read_text()
@@ -133,7 +185,9 @@ def _write_icons(directory: Path) -> None:
 async def run(socket: Path | None = None) -> None:
     """Show the companion until the user quits it or the session ends."""
     loop = asyncio.get_running_loop()
-    with tempfile.TemporaryDirectory(prefix="blocksd-tray-") as directory:
+    # Periodic cleaning of /tmp would take the icons from a long-running tray.
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    with tempfile.TemporaryDirectory(prefix="blocksd-tray-", dir=runtime) as directory:
         icons = Path(directory)
         _write_icons(icons)
         async with sni.session() as bus:
@@ -145,15 +199,24 @@ async def run(socket: Path | None = None) -> None:
             stopped = threading.Event()
 
             def follow() -> None:
-                # The loop closes underneath this thread when the user quits.
-                with contextlib.suppress(RuntimeError):
-                    for daemon in watch_daemon(socket, stopped):
+                for daemon in watch_daemon(socket, stopped):
+                    try:
                         loop.call_soon_threadsafe(companion.observe, daemon)
+                    except RuntimeError:
+                        if loop.is_closed():
+                            return
+                        raise
 
-            threading.Thread(target=follow, name="tray-daemon", daemon=True).start()
+            reader = _in_thread(follow)
             registration = asyncio.create_task(sni.stay_registered(bus))
+            session_end = asyncio.create_task(bus.wait_for_disconnect())
             try:
-                await bus.wait_for_disconnect()
+                # A reader that fails ends the companion; a frozen menu would lie.
+                ended = {reader, session_end}
+                done, _ = await asyncio.wait(ended, return_when=asyncio.FIRST_COMPLETED)
+                for future in done:
+                    future.result()
             finally:
                 stopped.set()
+                reader.cancel()
                 registration.cancel()

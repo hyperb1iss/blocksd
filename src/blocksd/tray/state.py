@@ -4,12 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Self
+from typing import Any, Self
 
 from blocksd.cli.install import ServiceState
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
 
 
 class Action(StrEnum):
@@ -35,6 +32,7 @@ class Device:
     name: str
     battery: int
     charging: bool
+    ready: bool = True
 
     @classmethod
     def from_wire(cls, record: dict[str, Any]) -> Self:
@@ -43,6 +41,8 @@ class Device:
             name=record["name"],
             battery=record["battery_level"],
             charging=record["battery_charging"],
+            # A daemon still running from before an upgrade does not report it.
+            ready=record.get("ready", True),
         )
 
 
@@ -71,28 +71,6 @@ class Row:
     action: Action | None = None
 
 
-def apply_event(devices: tuple[Device, ...], event: dict[str, Any]) -> tuple[Device, ...]:
-    """Fold a daemon event into the connected devices.
-
-    A topology event covers one USB group, so it adds and updates but never
-    removes. The daemon reports every departure as device_removed.
-    """
-    match event.get("type"):
-        case "device_added":
-            return _merge(devices, [event["device"]])
-        case "topology_changed":
-            return _merge(devices, event["devices"])
-        case "device_removed":
-            return tuple(device for device in devices if device.uid != event["uid"])
-    return devices
-
-
-def _merge(devices: tuple[Device, ...], records: Iterable[dict[str, Any]]) -> tuple[Device, ...]:
-    merged = {device.uid: device for device in devices}
-    merged |= {record["uid"]: Device.from_wire(record) for record in records}
-    return tuple(merged.values())
-
-
 def headline(state: State) -> str:
     return "blocksd online" if state.daemon.online else "blocksd offline"
 
@@ -119,16 +97,18 @@ def _service_rows(state: State) -> list[Row]:
     if state.pending:
         return [Row(_IN_PROGRESS[state.pending])]
     rows = [Row(f"{state.failed} failed")] if state.failed else []
-    if state.daemon.online:
-        # A daemon started by hand is not the service's to stop.
-        if state.daemon.service is ServiceState.RUNNING:
+    match state.daemon.service:
+        case ServiceState.RUNNING:
             rows += [Row("restart service", Action.RESTART), Row("stop service", Action.STOP)]
-    elif state.daemon.service is ServiceState.MISSING:
-        rows.append(Row("service not installed"))
-    else:
-        rows.append(Row("start service", Action.START))
+        # A daemon that is online without the service was started by hand.
+        case ServiceState.STOPPED if not state.daemon.online:
+            rows.append(Row("start service", Action.START))
+        case ServiceState.MISSING if not state.daemon.online:
+            rows.append(Row("service not installed"))
     return rows
 
 
 def _describe(device: Device) -> str:
+    if not device.ready:
+        return f"{device.name}  not answering"
     return f"{device.name}  {device.battery}%{' charging' if device.charging else ''}"

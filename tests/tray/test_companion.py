@@ -25,6 +25,7 @@ from dbus_fast.aio import MessageBus
 from dbus_fast.annotations import DBusStr
 from dbus_fast.service import ServiceInterface, dbus_method
 
+from blocksd.api import commands
 from blocksd.api.server import ApiServer
 from blocksd.cli.install import ServiceState
 from blocksd.device.models import BlockType, DeviceInfo, Topology
@@ -50,12 +51,28 @@ class Manager(TopologyManager):
     def __init__(self) -> None:
         super().__init__()
         self.connected = [
-            DeviceInfo(1, 0, "LKB1", BlockType.LUMI_KEYS, battery_level=92, battery_charging=True)
+            DeviceInfo(
+                1,
+                0,
+                "LKB1",
+                BlockType.LUMI_KEYS,
+                battery_level=92,
+                battery_charging=True,
+                ready=True,
+            )
         ]
 
     @property
     def devices(self) -> list[DeviceInfo]:
         return self.connected
+
+    def announce_topology(self) -> None:
+        for callback in self.on_topology_changed:
+            callback(Topology(self.connected, []))
+
+    def announce_removed(self, device: DeviceInfo) -> None:
+        for callback in self.on_device_removed:
+            callback(device)
 
 
 class Watcher(ServiceInterface):
@@ -158,13 +175,14 @@ def session_bus(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def service(monkeypatch):
-    """Replace the service manager and the browser for every companion."""
+def service(monkeypatch, tmp_path):
+    """Replace the service manager, browser and runtime directory for every companion."""
     fake = Mock(state=ServiceState.STOPPED)
     monkeypatch.setattr(app, "service_state", lambda: fake.state)
     monkeypatch.setattr(app, "control_service", fake.control)
     monkeypatch.setattr(app.webbrowser, "open", fake.browse)
     monkeypatch.setattr(app, "_RECONNECT_SECONDS", 0.01)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     return fake
 
 
@@ -190,11 +208,10 @@ async def companion(host, service, socket_path):
     assert await host.registered() == sni.BUS_NAME
     yield task
     task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await task
-    # A follower that outlived this test would query the real service manager.
+    await asyncio.wait({task})
+    # A reader that outlived this test would query the real service manager.
     for thread in threading.enumerate():
-        if thread.name == "tray-daemon":
+        if thread.name == "blocksd-tray":
             await asyncio.to_thread(thread.join, 5)
             assert not thread.is_alive()
 
@@ -209,27 +226,34 @@ async def daemon(manager, socket_path):
         await server.stop()
 
 
-async def test_menu_follows_the_daemon_and_its_devices(companion, host, service, socket_path):
+async def test_menu_follows_the_daemon_and_its_devices(
+    companion, host, service, socket_path, tmp_path
+):
     await host.shows("blocksd offline", "start service")
     assert (await host.item())["IconName"].value == "blocksd-offline"
 
     manager = Manager()
+    (lumi,) = manager.connected
     service.state = ServiceState.RUNNING
     async with daemon(manager, socket_path):
         await host.shows("blocksd online", "LUMI Keys Block  92% charging", "stop service")
         item = await host.item()
         assert item["IconName"].value == "blocksd"
-        icon = Path(item["IconThemePath"].value) / "blocksd.svg"
-        assert icon.read_text().startswith("<svg")
+        icons = Path(item["IconThemePath"].value)
+        # Periodic cleaning of /tmp must not reach the icons of a running tray.
+        assert icons.parent == tmp_path
+        assert (icons / "blocksd.svg").read_text().startswith("<svg")
 
-        lumi = manager.connected.pop()
-        for callback in manager.on_device_removed:
-            callback(lumi)
+        lumi.ready = False
+        manager.announce_removed(lumi)
+        manager.announce_topology()
+        await host.shows("LUMI Keys Block  not answering")
+        manager.connected = []
+        manager.announce_removed(lumi)
         await host.shows("no devices connected")
-        lumi.battery_level, lumi.battery_charging = 41, False
-        manager.connected.append(lumi)
-        for callback in manager.on_topology_changed:
-            callback(Topology([lumi], []))
+        lumi.battery_level, lumi.battery_charging, lumi.ready = 41, False, True
+        manager.connected = [lumi]
+        manager.announce_topology()
         await host.shows("LUMI Keys Block  41%")
 
     service.state = ServiceState.STOPPED
@@ -238,6 +262,59 @@ async def test_menu_follows_the_daemon_and_its_devices(companion, host, service,
     service.state = ServiceState.RUNNING
     async with daemon(manager, socket_path):
         await host.shows("blocksd online", "LUMI Keys Block  41%", "restart service")
+
+
+async def test_block_that_leaves_one_connection_but_not_another_stays_listed(
+    companion, host, service, socket_path
+):
+    manager = Manager()
+    (lumi,) = manager.connected
+    async with daemon(manager, socket_path):
+        await host.shows("LUMI Keys Block  92% charging")
+        lumi.battery_level = 50
+        manager.announce_removed(lumi)
+        await host.shows("LUMI Keys Block  50% charging")
+
+
+async def test_offline_menu_follows_installing_and_removing_the_service(companion, host, service):
+    await host.shows("start service")
+    service.state = ServiceState.MISSING
+    await host.shows("service not installed")
+    service.state = ServiceState.STOPPED
+    await host.shows("start service")
+
+
+async def test_system_without_systemd_is_reported_once(companion, host, monkeypatch, caplog):
+    query = Mock(side_effect=FileNotFoundError("systemctl"))
+    monkeypatch.setattr(app, "service_state", query)
+    await host.shows("service not installed")
+    async with asyncio.timeout(5):
+        while query.call_count < 5:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+    reports = [record for record in caplog.records if "Cannot query" in record.getMessage()]
+    assert len(reports) == 1
+
+
+async def test_unreadable_device_record_is_a_lost_connection_not_a_frozen_menu(
+    companion, host, service, socket_path, monkeypatch
+):
+    manager = Manager()
+    async with daemon(manager, socket_path):
+        await host.shows("blocksd online")
+        with monkeypatch.context() as patch:
+            patch.setattr(commands, "_device_to_dict", lambda _device: {"uid": 1})
+            manager.announce_topology()
+            await host.shows("blocksd offline")
+        await host.shows("blocksd online", "LUMI Keys Block  92% charging")
+
+
+async def test_reader_failure_ends_the_companion_instead_of_freezing_it(
+    companion, host, service, monkeypatch
+):
+    monkeypatch.setattr(app, "service_state", Mock(side_effect=ZeroDivisionError))
+    with pytest.raises(ZeroDivisionError):
+        async with asyncio.timeout(5):
+            await companion
 
 
 async def test_quitting_leaves_the_daemon_serving(companion, host, service, socket_path):
@@ -283,6 +360,76 @@ async def test_service_action_shows_progress_and_failure(companion, host, servic
     release.set()
     await host.shows("start failed", "start service")
     service.control.assert_called_once_with("start")
+
+
+async def test_start_shows_progress_until_the_daemon_is_online(
+    companion, host, service, socket_path, monkeypatch
+):
+    await host.shows("start service")
+    shown = []
+    show = sni.Menu.show
+
+    def record(menu, sections):
+        shown.append({row.label for section in sections for row in section})
+        show(menu, sections)
+
+    monkeypatch.setattr(sni.Menu, "show", record)
+    # Long enough that the daemon is ready well before the next connection attempt.
+    monkeypatch.setattr(app, "_RECONNECT_SECONDS", 0.3)
+    release = threading.Event()
+    service.control.side_effect = lambda _verb: release.wait(5)
+    await host.click("start service")
+    await host.shows("starting service")
+    async with daemon(Manager(), socket_path):
+        service.state = ServiceState.RUNNING
+        release.set()
+        await host.shows("blocksd online", "stop service")
+    begun = next(i for i, labels in enumerate(shown) if "starting service" in labels)
+    online = next(
+        i for i, labels in enumerate(shown) if {"blocksd online", "stop service"} <= labels
+    )
+    assert all("starting service" in labels for labels in shown[begun:online])
+
+
+async def test_service_that_starts_without_answering_is_a_failed_start(companion, host, service):
+    def control(_verb):
+        service.state = ServiceState.RUNNING
+
+    service.control.side_effect = control
+    await host.click("start service")
+    await host.shows("start failed", "restart service", "stop service")
+
+
+QUIT_DURING_ACTION = """
+import asyncio, sys, time
+from pathlib import Path
+from blocksd.cli.install import ServiceState
+from blocksd.tray import app
+app.service_state = lambda: ServiceState.STOPPED
+app.control_service = lambda _verb: time.sleep(60)
+asyncio.run(app.run(Path(sys.argv[1])))
+"""
+
+
+@pytest.mark.parametrize("end", ["quit tray", "sigterm"])
+async def test_ending_during_a_service_action_is_immediate(host, socket_path, end):
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", QUIT_DURING_ACTION, str(socket_path)
+    )
+    try:
+        assert await host.registered() == sni.BUS_NAME
+        await host.click("start service")
+        await host.shows("starting service")
+        if end == "sigterm":
+            process.terminate()
+        else:
+            await host.click(end)
+        async with asyncio.timeout(5):
+            assert await process.wait() == 0
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
 
 
 async def test_second_companion_does_not_replace_the_first(companion, host, socket_path):

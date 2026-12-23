@@ -116,10 +116,11 @@ def _systemctl(*args: str) -> str:
 def service_state() -> ServiceState:
     """Ask systemd whether the installed user service is running."""
     output = _systemctl("show", "--property=LoadState,ActiveState", "blocksd.service")
-    properties = dict(line.split("=", 1) for line in output.splitlines())
-    if properties["LoadState"] != "loaded":
+    lines = (line.partition("=") for line in output.splitlines())
+    properties = {name: value for name, _, value in lines}
+    if properties.get("LoadState") != "loaded":
         return ServiceState.MISSING
-    if properties["ActiveState"] in {"active", "activating", "reloading"}:
+    if properties.get("ActiveState") in {"active", "activating", "reloading"}:
         return ServiceState.RUNNING
     return ServiceState.STOPPED
 

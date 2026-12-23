@@ -3,20 +3,20 @@
 import pytest
 
 from blocksd.cli.install import ServiceState
-from blocksd.tray.state import Action, Daemon, Device, State, apply_event, menu
+from blocksd.tray.state import Action, Daemon, Device, State, menu
 
 LUMI = Device(1, "LUMI Keys Block", 92, True)
 PAD = Device(2, "Lightpad Block M", 64, False)
 URL = "http://127.0.0.1:9140"
 
 
-def wire(device: Device, **changes) -> dict:
+def wire(device: Device) -> dict:
     return {
         "uid": device.uid,
         "name": device.name,
         "battery_level": device.battery,
         "battery_charging": device.charging,
-        **changes,
+        "ready": device.ready,
     }
 
 
@@ -48,18 +48,21 @@ def test_daemon_started_by_hand_offers_no_service_controls_or_missing_dashboard(
 
 
 @pytest.mark.parametrize(
-    ("service", "row"),
+    ("service", "expected"),
     [
-        (ServiceState.MISSING, ("service not installed", None)),
-        (ServiceState.STOPPED, ("start service", Action.START)),
-        # The service can still be shutting down when its socket closes.
-        (ServiceState.RUNNING, ("start service", Action.START)),
+        (ServiceState.MISSING, [("service not installed", None)]),
+        (ServiceState.STOPPED, [("start service", Action.START)]),
+        # Starting a service that already runs does nothing, so it is not offered.
+        (
+            ServiceState.RUNNING,
+            [("restart service", Action.RESTART), ("stop service", Action.STOP)],
+        ),
     ],
 )
-def test_offline_menu_only_offers_to_start_an_installed_service(service, row):
+def test_offline_menu_offers_what_the_service_state_allows(service, expected):
     assert rows(State(Daemon(service=service))) == [
         [("blocksd offline", None)],
-        [row],
+        expected,
         [("quit tray", Action.QUIT)],
     ]
 
@@ -73,16 +76,16 @@ def test_service_action_in_progress_replaces_the_controls_and_failure_keeps_them
     ]
 
 
-def test_topology_event_updates_its_group_and_keeps_devices_on_other_cables():
-    event = {"type": "topology_changed", "devices": [wire(PAD, battery_level=40)]}
-    updated = apply_event((LUMI, PAD), event)
-    assert updated == (LUMI, Device(2, "Lightpad Block M", 40, False))
+def test_silent_block_says_so_instead_of_showing_a_battery_level():
+    silent = Device(1, "LUMI Keys Block", 92, True, ready=False)
+    daemon = Daemon(True, URL, (silent, PAD), ServiceState.RUNNING)
+    assert rows(State(daemon))[1] == [
+        ("LUMI Keys Block  not answering", Action.DASHBOARD),
+        ("Lightpad Block M  64%", Action.DASHBOARD),
+    ]
 
 
-def test_devices_leave_and_return_by_identity():
-    remaining = apply_event((LUMI, PAD), {"type": "device_removed", "uid": LUMI.uid})
-    assert remaining == (PAD,)
-    again = apply_event(remaining, {"type": "device_added", "device": wire(LUMI)})
-    assert again == (PAD, LUMI)
-    assert apply_event(again, {"type": "device_added", "device": wire(LUMI)}) == again
-    assert apply_event(again, {"type": "error", "message": "queue overflowed"}) == again
+def test_daemon_without_readiness_reports_is_not_shown_as_silent():
+    record = wire(PAD)
+    del record["ready"]
+    assert Device.from_wire(record) == PAD
