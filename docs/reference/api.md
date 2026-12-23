@@ -402,7 +402,7 @@ Subscribed events are emitted as NDJSON on the Unix socket or JSON text messages
 
 `device_added` is sent when a device becomes ready. `device_removed` is sent when it is unplugged or stops answering. A device that stopped answering can still be listed by `discover` with `ready: false`. From there, either another `device_added` follows because it recovered, or another `device_removed` because it left.
 
-When a USB device answers nothing at all, the daemon closes its connection and opens it again on the next scan.
+When a USB connection answers nothing at all, the daemon closes it and opens it again on the next scan. Its devices stay listed with `ready` false in the meantime.
 
 ### Touch Events
 
