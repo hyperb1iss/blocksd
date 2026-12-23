@@ -205,3 +205,10 @@ include = ["src/blocksd/device/connection.py", "src/blocksd/topology/detector.py
 import-not-found = "ignore"
 missing-attribute = "ignore"
 missing-module-member = "ignore"
+
+# dbus-fast is installed on Linux only
+[[tool.ty.overrides]]
+include = ["src/blocksd/tray/"]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"
