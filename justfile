@@ -73,6 +73,10 @@ docs-build:
     pnpm --dir docs lint
     pnpm --dir docs build
 
+# Redraw the logo, icons and repo card (needs rsvg-convert)
+brand:
+    uv run --script artwork/build.py
+
 # Include the dashboard in the wheel and source distribution
 build: web-build
     uv lock --check
