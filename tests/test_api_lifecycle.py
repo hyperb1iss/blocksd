@@ -326,6 +326,38 @@ async def test_overflowed_subscriber_is_disconnected(socket_dir, transport):
         await server.stop()
 
 
+@pytest.mark.parametrize("transport", ["unix", "tcp"])
+async def test_stop_does_not_wait_for_a_client_that_stopped_reading(socket_dir, transport):
+    from tests.raw_websocket import TEXT, client_frame, open_handshake
+
+    subscribe = b'{"type":"subscribe","events":["touch"]}'
+    if transport == "unix":
+        server = ApiServer(TopologyManager(), socket_dir / "stalled.sock")
+        await server.start()
+        reader, writer = await asyncio.open_unix_connection(str(socket_dir / "stalled.sock"))
+        writer.write(subscribe + b"\n")
+    else:
+        server = WebServer(TopologyManager(), port=0)
+        await server.start()
+        assert server._server is not None
+        port = server._server.sockets[0].getsockname()[1]
+        _, reader, writer = await open_handshake(port)
+        writer.write(client_frame(TEXT, subscribe))
+    event = {"padding": "x" * 65536}
+    try:
+        async with asyncio.timeout(5):
+            await reader.readuntil(b"subscribed")
+            # The unread stream reader stops accepting data, then the socket
+            # buffers fill, and finally the event queue overflows.
+            while server._broadcaster.subscriber_count:
+                server._broadcaster._broadcast("touch", event)
+                await asyncio.sleep(0)
+        async with asyncio.timeout(3):
+            await server.stop()
+    finally:
+        writer.transport.abort()
+
+
 async def test_overflowed_queue_cannot_subscribe_again():
     """A client that re-subscribes before its close lands stays unsubscribed."""
     server = ApiServer(TopologyManager(), Path("/unused.sock"))

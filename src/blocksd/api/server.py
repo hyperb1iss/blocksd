@@ -108,7 +108,8 @@ class _ApiTransport(ApiCommands):
         """Stop accepting work, join all clients, and release callback ownership."""
         if self._server is not None:
             self._server.close()
-            self._server.close_clients()
+            # Closing would wait for clients that no longer read their events.
+            self._server.abort_clients()
         clients = list(self._clients)
         for task in clients:
             task.cancel()
