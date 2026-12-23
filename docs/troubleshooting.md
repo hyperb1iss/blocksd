@@ -1,12 +1,18 @@
 # Troubleshooting
 
-Common issues and how to fix them. If your problem isn't here, check the [GitHub issues](https://github.com/hyperb1iss/blocksd/issues) or file a new one.
+Start with the symptom. If yours is not here, check the [open issues](https://github.com/hyperb1iss/blocksd/issues) or [send a hardware report](https://github.com/hyperb1iss/blocksd/issues/new/choose).
 
 ## Device Not Detected
 
-**Symptom**: `blocksd status` shows no MIDI ports.
+**Symptom**: `blocksd status` says no ROLI Blocks devices are connected.
 
-**Check USB connection**:
+On any system, try another USB cable first. Some cables carry power but no data. Then close ROLI Dashboard and ROLI Connect, because they compete for the same Block.
+
+**On macOS**, open Audio MIDI Setup and show the MIDI Studio window. If the Block is not there, macOS does not see it either, and the problem is the cable, the port, or the Block.
+
+**On Windows**, only one program can usually hold a MIDI port. Close your DAW too, then start `blocksd run` again.
+
+**On Linux**, check the USB connection:
 
 ```bash
 lsusb | grep 2af4
@@ -33,7 +39,7 @@ sudo modprobe snd-usb-audio
 cat /etc/udev/rules.d/99-roli-blocks.rules
 ```
 
-If the file is missing, run `blocksd install` to set up udev rules.
+If the file is missing, run `blocksd install` to set up udev rules, then reconnect the Block. The Arch package keeps its copy in `/usr/lib/udev/rules.d/` instead.
 
 ## Device Shows "Searching" Animation
 
@@ -42,9 +48,9 @@ If the file is missing, run `blocksd install` to set up udev rules.
 This means blocksd hasn't successfully activated API mode. Check the daemon logs:
 
 ```bash
-journalctl --user -u blocksd -f
-# or if running in foreground:
-blocksd run -v
+journalctl --user -u blocksd -f                  # Linux service
+tail -f ~/Library/Logs/blocksd/stderr.log        # macOS service
+blocksd run -v                                   # in a terminal
 ```
 
 Common causes:
@@ -149,9 +155,10 @@ For a custom socket, pass `blocksd --socket /path/to/blocksd.sock ui`. If the da
 
 ## Filing a Bug Report
 
-If you can't resolve the issue, please file a bug at [github.com/hyperb1iss/blocksd/issues](https://github.com/hyperb1iss/blocksd/issues) with:
+The [hardware report form](https://github.com/hyperb1iss/blocksd/issues/new/choose) asks for what is needed:
 
 1. Output of `blocksd status --probe`
 2. Daemon logs with verbose mode: `blocksd run -v`
-3. Your Linux distribution and kernel version
-4. Device type and firmware version (if known)
+3. Your operating system and version
+4. How each Block is connected: USB, or joined to another
+5. Device type and firmware version (if known)

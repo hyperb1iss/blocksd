@@ -33,7 +33,7 @@ graph TB
         LED[LED Bitmap + Patterns]
         LF[LittleFoot Assembler]
     end
-    CLI --> TM
+    CLI --> SOCK
     SOCK --> CMD[Shared Commands]
     WSOCK --> CMD
     CMD --> TM
@@ -73,8 +73,8 @@ graph TB
 | `protocol/`   | Pure protocol logic: packing, checksums, builder, decoder, data changes, heap manager |
 | `api/`        | Unix socket, WebSocket, HTTP servers, event broadcasting                              |
 | `topology/`   | Device discovery, lifecycle state machine, topology tracking                          |
-| `cli/`        | Typer CLI: run, status, led, config, install commands                                 |
-| `littlefoot/` | LittleFoot VM bytecode assembler and programs                                         |
+| `cli/`        | Typer CLI: runs the daemon, or talks to the running one                               |
+| `littlefoot/` | LittleFoot compiler, assembler, and lighting programs                                 |
 | `device/`     | Device models, registry, connection wrapper, config IDs                               |
 | `led/`        | RGB565 bitmap grid, LED patterns                                                      |
 | `config/`     | Pydantic config schema, TOML loader                                                   |

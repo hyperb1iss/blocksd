@@ -163,6 +163,8 @@ The HTTP dashboard, WebSocket device API, and device-side LED renderers exist to
 - [x] **WebSocket & HTTP API**: browser-based control, monitoring, and LED streaming
 - [x] **Web Dashboard**: `blocksd ui` launches a real-time device status interface
 - [x] **LittleFoot LED Renderers**: Lightpad bitmap and LUMI key colors, with execution-ready startup and visible RGB validation on Lightpad M 1.1.0 / LUMI 1.3.9
+- [x] **LittleFoot Compiler**: compile and load programs from source, offline
+- [x] **Hypercolor Integration**: Lightpads and LUMI Keys as Hypercolor devices, through the blocksd API
 
 ### In Progress
 
@@ -172,11 +174,9 @@ The HTTP dashboard, WebSocket device API, and device-side LED renderers exist to
 
 - [ ] **D-Bus Interface**: IPC for desktop integration
 - [ ] **Multi-block Surfaces**: unified coordinate space across DNA topology
-- [ ] **Hypercolor Integration**: ROLI Blocks as an RGB device backend
 
 ### Aspirational
 
-- [ ] **LittleFoot Compiler**: compile programs from source (not just bytecode)
 - [ ] **Plugin System**: loadable modules for different use cases
 - [ ] **SignalRGB Bridge**: cross-device RGB synchronization
 - [ ] **Home Assistant Integration**: native HA component
