@@ -19,6 +19,7 @@ export type Request =
     ))
   | { type: 'config_set'; uid: number; item: number; value: number; id?: string }
   | { type: 'frame'; uid: number; pixels: string; id?: string }
+  | { type: 'led_get'; serial: string; id?: string }
   | { type: 'brightness'; uid: number; value: number }
   | { type: 'program_status'; serial: string; id?: string }
   | { type: 'program_reset'; serial: string; id?: string }
@@ -74,6 +75,14 @@ export interface ConfigAckResponse {
   message?: string;
   item: number;
   ok: boolean;
+  id?: string;
+}
+
+export interface LedColorsResponse {
+  type: 'led_colors';
+  uid: number;
+  /** Base64 RGB888 pixels, or null while blocksd is not lighting the block. */
+  pixels: string | null;
   id?: string;
 }
 
@@ -156,6 +165,7 @@ export type ServerMessage =
   | ConfigValuesResponse
   | ConfigAckResponse
   | ProgramStatusResponse
+  | LedColorsResponse
   | DeviceAddedEvent
   | DeviceRemovedEvent
   | TopologyChangedEvent

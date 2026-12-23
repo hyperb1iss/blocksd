@@ -36,6 +36,11 @@ class BufferedLEDProgram(LEDProgram):
         self._queue_frame()
         return True
 
+    def colors(self) -> bytes | None:
+        """The RGB565 frame the renderer last confirmed presenting."""
+        self._sync_generation()
+        return self._visible if self.ready else None
+
     def _queue_frame(self) -> None:
         if not self.ready or self._submitted is not None or self._pixels == self._visible:
             return

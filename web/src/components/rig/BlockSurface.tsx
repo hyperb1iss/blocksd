@@ -1,15 +1,22 @@
 import { useEffect, useRef } from 'react';
 import { useBlocksd } from '../../hooks/useBlocksd';
+import type { LedColorsResponse } from '../../lib/protocol';
 import { shapeOf } from '../../lib/rig';
 import type { Device } from '../../lib/types';
 import { liveMarks, type Mark, paintSurface } from './surface';
 
 /** Where the wave rests when motion is reduced. */
 const STILL_MS = 1400;
+/** Time between reads of a block's colors while it is being lit, and while it is not. */
+const LIGHT_MS = 60;
+const IDLE_MS = 1000;
+
+const decode = (pixels: string) => Uint8Array.from(atob(pixels), char => char.charCodeAt(0));
 
 /**
- * A drawing of one block. The wave marks the selected block and is not a
- * readback of its LEDs; touches and button presses are live.
+ * A drawing of one block. While blocksd is lighting it, the drawing shows the
+ * colors on it. Otherwise a wave marks the selected block. Touches and button
+ * presses are live.
  */
 export function BlockSurface({
   device,
@@ -20,9 +27,12 @@ export function BlockSurface({
   unit: number;
   lit: boolean;
 }) {
-  const { subscribe } = useBlocksd();
+  const { subscribe, request, connected } = useBlocksd();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const { uid, block_type: blockType } = device;
+  // Outlives the effect, so selecting a block does not blank the light on it.
+  const light = useRef<Uint8Array | null>(null);
+  const { uid, serial, block_type: blockType } = device;
+  const lightable = connected && device.ready && (device.grid_width > 0 || !!device.key_count);
   const { width, height } = shapeOf(blockType);
   useEffect(() => {
     const element = canvas.current;
@@ -46,6 +56,7 @@ export function BlockSurface({
         elapsed: still.matches ? STILL_MS : now - started,
         now,
         marks,
+        light: light.current,
         buttons,
       });
       if (moving && !(still.matches && marks.length === 0)) schedule();
@@ -54,6 +65,23 @@ export function BlockSurface({
       frame ||= requestAnimationFrame(draw);
     };
     schedule();
+    let reading: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const read = async () => {
+      if (!document.hidden) {
+        const { pixels } = await request<LedColorsResponse>({ type: 'led_get', serial }).catch(
+          () => ({
+            pixels: null,
+          }),
+        );
+        if (stopped) return;
+        if (light.current || pixels) schedule();
+        light.current = pixels === null ? null : decode(pixels);
+      }
+      reading = setTimeout(() => void read(), light.current && !still.matches ? LIGHT_MS : IDLE_MS);
+    };
+    if (lightable) void read();
+    else light.current = null;
     const unsubscribe = subscribe(msg => {
       if (msg.type === 'button' && msg.uid === uid) {
         if (msg.action === 'press') buttons.add(msg.button_id);
@@ -75,9 +103,11 @@ export function BlockSurface({
       schedule();
     });
     return () => {
+      stopped = true;
+      clearTimeout(reading);
       unsubscribe();
       cancelAnimationFrame(frame);
     };
-  }, [subscribe, uid, blockType, width, height, unit, lit]);
+  }, [subscribe, request, uid, serial, blockType, width, height, unit, lit, lightable]);
   return <canvas ref={canvas} />;
 }

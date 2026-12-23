@@ -19,7 +19,7 @@ The default address is `http://localhost:9010`. The `ui` command connects to the
 
 The stage at the top draws your connected Blocks to scale and joins them at the DNA ports they report, so it matches the layout on your desk. Blocks on separate USB connections stand apart. Select a Block there or in the sidebar to open its settings, presets, and program.
 
-The lit Block is the selected one. Touches and button presses appear on the drawing when the device sends them. The colors are an illustration, not an LED readback, and the drawing is not a musical MIDI monitor.
+While blocksd is lighting a Block, the drawing shows the colors on it: the last frame a Lightpad confirmed drawing, or the last colors sent to a LUMI. It cannot show light that comes from the Block's own program, so otherwise a moving wave marks the selected Block. Touches and button presses appear when the device sends them. The drawing is not a musical MIDI monitor.
 
 Settings come from the daemon's shared metadata and device-reported ranges. MIDI modes use selectors, boolean settings use switches, and numeric settings use a slider with an exact value beside it. A slider sends its value once, when you let go of the pointer or the arrow key. A typed value sends on Enter or when you leave the field, and Escape cancels it. A number outside the device's range is not sent; the range appears under the field. An unavailable range leaves a setting read-only. The dashboard does not guess which settings a device program supports.
 

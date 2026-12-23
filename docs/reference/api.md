@@ -196,6 +196,26 @@ Key frames require a LUMI device with a reported firmware version of 1.3.0 or ne
 
 For example, construct a red frame in Python with `base64.b64encode(bytes([255, 0, 0]) * 24).decode("ascii")`.
 
+### `led_get`
+
+Read the colors on a Block while blocksd's lighting program is running on it.
+
+```json
+{ "type": "led_get", "uid": 42 }
+```
+
+```json
+{ "type": "led_colors", "uid": 42, "pixels": "...base64..." }
+```
+
+The `pixels` field uses the same base64 RGB888 layout as the matching write: 675 bytes for a Lightpad, 72 bytes for a LUMI. It is `null` when the lighting program is not running, such as before the first frame, during its startup, or while another program is loaded.
+
+For a Lightpad, these are the colors of the last frame the Block confirmed drawing. LUMI does not confirm individual frames, so its colors are the last ones sent. Colors pass through RGB565, so values can be up to 7 lower than those written.
+
+Like the settings commands, `led_get` accepts `serial` in place of `uid`. JavaScript clients should use it, because a 64-bit `uid` does not survive `JSON.parse`.
+
+Poll at the rate you want to draw. The daemon does no work for clients that do not ask.
+
 ### `program_load`, `program_status`, and `program_reset`
 
 program commands use either a device `serial` or an integer `uid`. browser clients should use `serial` because device UIDs can exceed JavaScript's exact integer range. include an `id` to correlate responses. the device must have completed API-mode activation.

@@ -12,6 +12,8 @@ const GRID = 15;
 const WAVE_LENGTH = 13;
 const WAVE_SPEED = 6.5;
 const TRAIL_MS = 700;
+/** Semitones of the white keys from C, where a LUMI's 24 colors begin. */
+const WHITE_NOTES = [0, 2, 4, 5, 7, 9, 11];
 
 /** One finger on the surface, or the fading mark it left behind. */
 export interface Mark {
@@ -27,6 +29,8 @@ export interface SurfaceState {
   elapsed: number;
   now: number;
   marks: Mark[];
+  /** RGB888 colors on the block, one per pad or key, or null when blocksd is not lighting it. */
+  light: Uint8Array | null;
   /** Protocol button indexes that are held down. */
   buttons: ReadonlySet<number>;
 }
@@ -50,6 +54,12 @@ function wave(distance: number, { lit, elapsed }: SurfaceState): RGB {
   const behind = travelled % WAVE_LENGTH;
   if (behind < 1) return CYAN;
   return mix(PURPLE, VIOLET, (behind - 3) / (WAVE_LENGTH - 4));
+}
+
+/** The real color of one pad or key, on top of the unlit material. */
+function shown(light: Uint8Array, index: number): RGB {
+  const color: RGB = [light[index * 3] ?? 0, light[index * 3 + 1] ?? 0, light[index * 3 + 2] ?? 0];
+  return mix(OFF, color, Math.max(...color) / 48);
 }
 
 /** A cell near a finger, or cooling where one was. `closeness` is 1 right under it. */
@@ -83,8 +93,8 @@ function paintPad(ctx: CanvasRenderingContext2D, state: SurfaceState) {
   for (let row = 0; row < GRID; row++) {
     for (let column = 0; column < GRID; column++) {
       const distance = Math.max(Math.abs(column - 7), Math.abs(row - 7));
-      let color = wave(distance, state);
-      if (touching) color = mix(OFF, color, 0.25);
+      let color = state.light ? shown(state.light, row * GRID + column) : wave(distance, state);
+      if (touching && !state.light) color = mix(OFF, color, 0.25);
       for (const mark of state.marks) {
         const reach = 1.1 + mark.z * 3.2;
         const gap = Math.hypot(column - mark.x * (GRID - 1), row - mark.y * (GRID - 1));
@@ -111,8 +121,9 @@ function paintKeys(ctx: CanvasRenderingContext2D, state: SurfaceState, rounded: 
   const pitch = (6 - left * 2) / 14;
   const radius = rounded ? pitch * 0.42 : [0.02, 0.02, 0.07, 0.07];
   for (let key = 0; key < 14; key++) {
-    let color = wave(Math.abs(key - 6.5), state);
-    if (state.marks.length > 0) color = mix(OFF, color, 0.25);
+    const note = Math.floor(key / 7) * 12 + WHITE_NOTES[key % 7]!;
+    let color = state.light ? shown(state.light, note) : wave(Math.abs(key - 6.5), state);
+    if (state.marks.length > 0 && !state.light) color = mix(OFF, color, 0.25);
     for (const mark of state.marks) {
       const gap = Math.abs(key - Math.min(13, Math.floor(mark.x * 14))) / (1 + mark.z * 1.5);
       if (gap < 1) color = touched(color, mark, 1 - gap, state.now);
@@ -126,6 +137,7 @@ function paintKeys(ctx: CanvasRenderingContext2D, state: SurfaceState, rounded: 
     const height = (bottom - top) * 0.6;
     ctx.fillStyle = '#0a0812';
     ctx.fillRect(x - 0.035, top - 0.01, width + 0.07, height + 0.045);
+    const note = Math.floor(key / 7) * 12 + WHITE_NOTES[key % 7]! + 1;
     const glow = wave(Math.abs(key - 6) + 0.5, state);
     box(
       ctx,
@@ -134,7 +146,7 @@ function paintKeys(ctx: CanvasRenderingContext2D, state: SurfaceState, rounded: 
       width,
       height,
       rounded ? width * 0.42 : [0.02, 0.02, 0.05, 0.05],
-      state.lit ? mix(BLACK_KEY, glow, 0.38) : BLACK_KEY,
+      state.light ? shown(state.light, note) : state.lit ? mix(BLACK_KEY, glow, 0.38) : BLACK_KEY,
     );
   }
 }
@@ -197,7 +209,7 @@ export function paintSurface(
     ctx.strokeStyle = css(CYAN);
     ctx.stroke();
   }
-  return state.lit || state.marks.length > 0;
+  return (state.lit && !state.light) || state.marks.length > 0;
 }
 
 /** Drop marks whose trail has finished fading. */

@@ -33,6 +33,12 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
+def _rgb888(colors: bytes) -> bytes:
+    """Expand little-endian RGB565 pixels to the RGB888 layout frame writes use."""
+    pixels = (Color.from_rgb565(*colors[i : i + 2]) for i in range(0, len(colors), 2))
+    return bytes(channel for pixel in pixels for channel in (pixel.r, pixel.g, pixel.b))
+
+
 class ApiCommands:
     """One command implementation shared by Unix and WebSocket transports."""
 
@@ -141,6 +147,9 @@ class ApiCommands:
         if msg_type == "key_frame":
             return self._handle_json_frame(msg, key_frame=True), None
 
+        if msg_type == "led_get":
+            return self._handle_led_get(msg), None
+
         if msg_type == "brightness":
             return self._handle_brightness(msg), None
 
@@ -211,6 +220,15 @@ class ApiCommands:
         writer = self._write_rgb888_key_frame if key_frame else self._write_rgb888_frame
         accepted = writer(uid, pixels)
         return {"type": ack_type, "uid": uid, "accepted": accepted}
+
+    def _handle_led_get(self, msg: dict[str, Any]) -> dict[str, Any]:
+        uid = self._target_uid(msg)
+        colors = self._manager.led_colors(uid)
+        return {
+            "type": "led_colors",
+            "uid": uid,
+            "pixels": None if colors is None else base64.b64encode(_rgb888(colors)).decode(),
+        }
 
     def _handle_brightness(self, msg: dict[str, Any]) -> dict[str, Any]:
         uid = msg.get("uid")

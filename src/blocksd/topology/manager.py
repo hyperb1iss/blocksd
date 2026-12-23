@@ -127,6 +127,13 @@ class TopologyManager:
         """Route an RGB565 key frame to its connected LUMI."""
         return any(entry.group.set_key_led_data(uid, pixel_data) for entry in self._groups.values())
 
+    def led_colors(self, uid: int) -> bytes | None:
+        """RGB565 colors on a device whose lighting program is running, else None."""
+        for entry in self._groups.values():
+            if (colors := entry.group.led_colors(uid)) is not None:
+                return colors
+        return None
+
     def get_config(self, uid: int) -> dict[int, ConfigValue]:
         """Get all known config values for a device."""
         group = self._answering_group(uid)
