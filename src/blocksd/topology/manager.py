@@ -213,10 +213,12 @@ class TopologyManager:
 
     async def _shutdown(self) -> None:
         """Join active and retiring groups before relinquishing MIDI ownership."""
+        # Removed groups were cancelled when they left _tasks and may be cleaning
+        # up. Task.cancelling() cannot tell them apart: a receive timeout that
+        # expires in this same pass sets it on a group that then keeps running.
+        for task in self._tasks.values():
+            task.cancel()
         tasks = list(self._running_tasks)
-        for task in tasks:
-            if not task.cancelling():
-                task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self._groups.clear()
         self._tasks.clear()

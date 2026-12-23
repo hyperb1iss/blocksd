@@ -1,6 +1,7 @@
 """Group task ownership across disconnect, replacement, and shutdown."""
 
 import asyncio
+import contextlib
 from unittest.mock import Mock
 
 import pytest
@@ -81,6 +82,31 @@ async def test_shutdown_does_not_cancel_in_progress_group_cleanup():
     await cleaning.wait()
     await manager._shutdown()
     assert cleaned.is_set()
+
+
+async def test_shutdown_stops_a_group_whose_receive_timeout_expires_in_the_same_pass():
+    manager = TopologyManager()
+    receiving: asyncio.Future[asyncio.Timeout] = asyncio.get_running_loop().create_future()
+
+    async def run():
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(None) as deadline:
+                receiving.set_result(deadline)
+                await asyncio.Event().wait()
+        await asyncio.Event().wait()
+
+    task = asyncio.create_task(run())
+    manager._tasks[PORT] = task
+    manager._running_tasks.add(task)
+    deadline = await receiving
+    deadline.reschedule(asyncio.get_running_loop().time())
+    shutdown = asyncio.create_task(manager._shutdown())
+    try:
+        done, _ = await asyncio.wait([shutdown], timeout=1)
+        assert done, "shutdown waited for a group that nobody cancelled"
+    finally:
+        task.cancel()
+        await shutdown
 
 
 @pytest.mark.parametrize("removed_index", [0, 1])
