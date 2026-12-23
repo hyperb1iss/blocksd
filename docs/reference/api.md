@@ -48,6 +48,8 @@ A message can be up to 2 MiB on either transport. The Unix socket disconnects a 
 | `1008` | The client fell behind on events; see [Backpressure](#backpressure)    |
 | `1009` | The message is longer than 2 MiB                                       |
 
+The web server answers a request with more than 128 headers, or a header line over 8 KiB, with status `431`. It closes the connection without an answer when a request is malformed or has a body.
+
 ## Recommended Client Strategy
 
 1. Open a control socket
