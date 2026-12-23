@@ -58,7 +58,7 @@ class RecordingGroup(DeviceGroup):
         self.acks.append((device_index, counter))
         self.received.set()
 
-    def _remove_all_devices(self):
+    def remove_all_devices(self):
         self.remove_calls += 1
 
 
@@ -178,4 +178,5 @@ async def test_failed_lifecycle_does_not_start_another_receive():
     transport = NoReceiveTransport()
     group = FailedGroup(transport)
     await group.run()
-    assert transport.close_calls == group.remove_calls == 1
+    assert transport.close_calls == 1
+    assert group.remove_calls == 0, "its silent devices stay listed while the port is reopened"

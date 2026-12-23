@@ -26,6 +26,7 @@ class ConnectedManager(TopologyManager):
         }
         self.sent = []
         self.send_ok = True
+        self.complete = True
         self.connected = True
         self.connection = self._new_connection()
 
@@ -47,6 +48,9 @@ class ConnectedManager(TopologyManager):
 
     def get_config(self, uid):
         return dict(self.values) if self.find_device(uid) else {}
+
+    def config_complete(self, uid):
+        return self.complete and self.find_device(uid) is not None
 
     def set_config(self, uid, item, value):
         validate_setting(self.get_config(uid), item, value)

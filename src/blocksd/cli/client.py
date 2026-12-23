@@ -40,7 +40,10 @@ class DaemonClient:
     ) -> None:
         from pathlib import Path
 
-        config = load_config()
+        try:
+            config = load_config()
+        except (ValueError, OSError) as exc:
+            raise ClientError(str(exc)) from exc
         configured = config.api_socket
         if sys.platform == "win32":
             if path is not None or configured:

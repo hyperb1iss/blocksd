@@ -90,7 +90,17 @@ API acceptance measures queuing, so successful frame replies alone do not rule o
 The daemon should idle near 0% CPU when devices are connected and stable. High CPU usually means:
 
 - **Rapid reconnect loop**: a device is repeatedly connecting and disconnecting. Check `blocksd run -v` for rapid serial request cycles. This can happen with a damaged USB cable.
-- **Concurrent hardware sessions**: run only one daemon. The LED/config CLI, `status --probe`, and `ui` connect to that daemon. The TOML timing fields currently have no runtime effect.
+- **Concurrent hardware sessions**: run only one daemon. The LED/config CLI, `status --probe`, and `ui` connect to that daemon.
+
+- **Short scan or ping intervals**: the shortest values in the config file make the daemon scan and ping up to eight times as often as the defaults.
+
+## A Block Is Listed but Not Answering
+
+**Symptom**: `blocksd status` shows a Block as not answering, and commands to it fail.
+
+The Block is attached but has not replied for at least 6 seconds. The daemon keeps trying, and the Block works again as soon as it answers. When a USB connection answers nothing at all, the daemon closes it and opens it again, which takes 10 to 15 seconds, and repeats that until something answers. The log reports the silence once, not on every attempt.
+
+If it stays silent, disconnect it, turn it off and on again, then reconnect it.
 
 ## Device Disconnects After 5 Seconds
 

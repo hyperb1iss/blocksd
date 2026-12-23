@@ -88,6 +88,7 @@ class _ApiTransport(ApiCommands):
         self._manager.on_topology_changed.append(self._broadcaster.broadcast_topology_changed)
         self._manager.on_config_changed.append(self._on_config_changed)
         self._manager.on_config_reset.append(self._on_config_reset)
+        self._manager.on_config_complete.append(self._on_config_complete)
         self._events_attached = True
 
     def _on_config_changed(self, uid: int, config: ConfigValue) -> None:
@@ -99,6 +100,10 @@ class _ApiTransport(ApiCommands):
     def _on_config_reset(self, uid: int) -> None:
         device = self._manager.find_device(uid)
         self._broadcaster.broadcast_config_reset(uid, serial=device.serial if device else None)
+
+    def _on_config_complete(self, uid: int) -> None:
+        device = self._manager.find_device(uid)
+        self._broadcaster.broadcast_config_complete(uid, serial=device.serial if device else None)
 
     async def stop(self) -> None:
         """Stop accepting work, join all clients, and release callback ownership."""
@@ -120,6 +125,7 @@ class _ApiTransport(ApiCommands):
             self._manager.on_topology_changed.remove(self._broadcaster.broadcast_topology_changed)
             self._manager.on_config_changed.remove(self._on_config_changed)
             self._manager.on_config_reset.remove(self._on_config_reset)
+            self._manager.on_config_complete.remove(self._on_config_complete)
             self._events_attached = False
 
 

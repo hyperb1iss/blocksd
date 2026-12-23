@@ -68,6 +68,17 @@ async def test_transports_share_preset_owner_and_cleanup_callbacks(runtime, monk
     assert len(manager.on_device_removed) == 1  # Only the daemon logging callback remains.
 
 
+async def test_configured_timing_reaches_the_topology_manager(runtime, monkeypatch):
+    manager_factory = Mock(return_value=runtime[0])
+    monkeypatch.setattr(daemon, "TopologyManager", manager_factory)
+    config = DaemonConfig(scan_interval=0.7, ping_interval_master=1.1, ping_interval_dna=0.5)
+    with pytest.raises(RuntimeError, match="stopped unexpectedly"):
+        await daemon.run_daemon(config)
+    manager_factory.assert_called_once_with(
+        scan_interval=0.7, master_ping_interval=1.1, dna_ping_interval=0.5
+    )
+
+
 @pytest.mark.parametrize("problem", ["corrupt", "directory", "unreadable"])
 async def test_bad_presets_do_not_stop_device_services(
     runtime, monkeypatch, tmp_path, caplog, problem

@@ -235,6 +235,10 @@ class TestDeviceSerialization:
         assert d["battery_level"] == 50
         assert d["battery_charging"] is True
         assert d["firmware_version"] == "1.2.3"
+        assert d["ready"] is False
+
+        dev.ready = True
+        assert _device_to_dict(dev) == {**d, "ready": True}
 
     def test_lightpad_has_no_physical_keys(self, lightpad: DeviceInfo) -> None:
         d = _device_to_dict(lightpad)

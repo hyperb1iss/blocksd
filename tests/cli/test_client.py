@@ -159,6 +159,28 @@ def test_status_uses_daemon_topology(socket_path):
     assert result.exit_code == 0, result.exception
     assert "LKB001" in result.output
     assert "DNA connections: 0" in result.output
+    assert "not ready" not in result.output.lower()
+
+
+def test_status_shows_which_devices_can_take_commands(socket_path):
+    devices = [
+        {**DEVICE, "ready": True},
+        {**DEVICE, "serial": "LPM001", "ready": False},
+        {**DEVICE, "serial": "LPM002"},  # reported by a daemon older than this command
+    ]
+    with serve(socket_path, lambda request: [response(request, devices=devices)]) as path:
+        result = runner.invoke(app, ["--socket", str(path), "status"])
+    assert result.exit_code == 0, result.exception
+    rows = {
+        serial: line
+        for line in result.output.splitlines()
+        for serial in ("LKB001", "LPM001", "LPM002")
+        if serial in line
+    }
+    assert "ready" in rows["LKB001"] and "not ready" not in rows["LKB001"]
+    assert "not ready" in rows["LPM001"]
+    assert "ready" not in rows["LPM002"]
+    assert "Commands to it will fail" in result.output
 
 
 def test_led_keys_send_only_key_surface_and_exit(socket_path):

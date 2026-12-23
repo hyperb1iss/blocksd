@@ -7,11 +7,16 @@ from unittest.mock import Mock
 import pytest
 
 from blocksd.api.server import ApiServer, WebServer
+from blocksd.config.presets import PresetService, PresetStore
 from blocksd.protocol.builder import build_config_request_factory_sync
 from blocksd.topology.detector import MidiPortPair
 from blocksd.topology.device_group import DeviceGroup, GroupState
 from blocksd.topology.manager import TopologyManager
-from tests.topology.test_device_group import MockMidiConnection, _build_topology_packet
+from tests.topology.test_device_group import (
+    MockMidiConnection,
+    _build_ack_packet,
+    _build_topology_packet,
+)
 
 # SDK addRequestFactorySyncMessage: message 0x10, command 0x02, checksum 0x44.
 FACTORY_SYNC = bytes.fromhex("f00021107700100244f7")
@@ -180,12 +185,194 @@ async def test_config_reset_invalidates_cache_and_precedes_fresh_events(monkeypa
         group.on_config_factory_sync_reset(device.topology_index)
         group.on_config_factory_sync_end(device.topology_index)
         assert queue.get_nowait()["type"] == "config_reset"
+        assert queue.get_nowait() == {
+            "type": "config_complete",
+            "uid": device.uid,
+            "serial": device.serial,
+        }
         assert queue.empty()
         assert manager.get_config(device.uid) == {}
         await server.stop()
-        assert manager.on_config_reset == []
+        assert manager.on_config_reset == manager.on_config_complete == []
         group.on_config_factory_sync_reset(device.topology_index)
         assert queue.empty()
     finally:
         await server.stop()
         await manager._shutdown()
+
+
+# One LUMI 1.3.9 list as captured over USB: a reset, settings in several packets
+# spread over 650 ms with another block's empty list in between, then the end.
+LUMI_LIST = [
+    (2, 1, 0, 2),
+    (3, 48, 0, 96),
+    (4, 0, -4, 5),
+    (5, 0, -11, 11),
+    (34, -9227359, -(2**31), 2**31 - 1),
+    (100, 1, 0, 4),
+]
+
+
+@pytest.fixture
+def presets(connected, tmp_path):
+    manager, *_ = connected
+    return PresetService(manager, PresetStore(tmp_path / "presets.json"))
+
+
+def _ask(server, **request):
+    response, _ = server._handle_json(json.dumps(request).encode(), asyncio.Queue(), None)
+    assert response is not None
+    return response
+
+
+def test_preset_save_waits_for_the_streamed_list_to_end(connected, presets):
+    manager, group, _connection, device = connected
+    index = device.topology_index
+    server = ApiServer(manager, presets=presets)
+
+    def refused():
+        response = _ask(server, type="preset_save", serial=device.serial, name="keys")
+        assert _ask(server, type="config_get", serial=device.serial)["complete"] is False
+        assert presets.store.list_presets() == []
+        return response["type"] == "error" and "not finished reporting" in response["message"]
+
+    assert refused()
+    group.on_config_factory_sync_reset(index)
+    assert refused()
+    for setting in LUMI_LIST:
+        group.on_config_update(index, *setting)
+        assert refused()
+    group.on_config_factory_sync_end(index)
+
+    assert _ask(server, type="config_get", serial=device.serial)["complete"] is True
+    saved = _ask(server, type="preset_save", serial=device.serial, name="keys")
+    assert saved["type"] == "preset_saved"
+    assert {value["item"] for value in saved["preset"]["values"]} == {s[0] for s in LUMI_LIST}
+
+    # A refresh starts the list over, so the next snapshot waits for it too.
+    group.on_config_factory_sync_reset(index)
+    group.on_config_update(index, *LUMI_LIST[0])
+    response = _ask(server, type="preset_save", serial=device.serial, name="partial")
+    assert response["type"] == "error"
+    assert [preset.name for preset in presets.store.list_presets()] == ["keys"]
+
+
+def test_list_is_complete_only_when_seen_from_its_start(connected, presets):
+    manager, group, _connection, device = connected
+    index = device.topology_index
+    group.on_config_factory_sync_reset(index)
+    group.on_config_update(index, *LUMI_LIST[0])
+    # Loading a program discards the settings already received in this list.
+    group._clear_program_settings(device.uid)
+    group.on_config_update(index, *LUMI_LIST[1])
+    group.on_config_factory_sync_end(index)
+
+    assert set(manager.get_config(device.uid)) == {LUMI_LIST[1][0]}
+    assert not manager.config_complete(device.uid)
+    with pytest.raises(ValueError, match="not finished reporting"):
+        presets.save(device.uid, "tail only")
+
+
+def test_device_that_never_ends_its_list_stays_incomplete(connected, presets):
+    manager, group, _connection, device = connected
+    completed = []
+    group.on_config_complete.append(completed.append)
+    group.on_config_factory_sync_reset(device.topology_index)
+    for setting in LUMI_LIST:
+        group.on_config_update(device.topology_index, *setting)
+
+    assert not manager.config_complete(device.uid)
+    assert completed == []
+    # Settings already reported stay readable and writable.
+    assert group.set_config(device.uid, 3, 50)
+    with pytest.raises(ValueError, match="refresh the settings"):
+        presets.save(device.uid, "never")
+
+
+def test_empty_list_is_complete_and_has_nothing_to_save(connected, presets):
+    manager, group, _connection, device = connected
+    group.on_config_factory_sync_reset(device.topology_index)
+    group.on_config_factory_sync_end(device.topology_index)
+    assert manager.config_complete(device.uid)
+    with pytest.raises(ValueError, match="No device-reported settings"):
+        presets.save(device.uid, "empty")
+
+
+def test_completion_belongs_to_one_device_and_ends_with_its_connection():
+    group = DeviceGroup(MockMidiConnection())
+    group.state = GroupState.REQUESTING_TOPOLOGY
+    serials = ["LKB0000000000001", "LPM0000000000002"]
+    group._process_message(_build_topology_packet(serials, [(0, 0, 1, 0)]))
+    keyboard, lightpad = group.topology.devices
+    for index in (0, 1):
+        group.on_packet_ack(index, 0)
+
+    group.on_config_factory_sync_reset(0)
+    group.on_config_update(0, *LUMI_LIST[0])
+    group.on_config_factory_sync_reset(1)
+    group.on_config_factory_sync_end(1)
+    assert not group.config_complete(keyboard.uid)
+    assert group.config_complete(lightpad.uid)
+
+    group.on_config_factory_sync_end(0)
+    assert group.config_complete(keyboard.uid)
+    group._remove_device(keyboard.uid)
+    assert not group.config_complete(keyboard.uid)
+
+
+def test_a_damaged_packet_keeps_its_list_from_counting_as_complete(connected, presets):
+    manager, group, _connection, device = connected
+    index = device.topology_index
+    damaged = bytearray(_build_ack_packet(index))
+    damaged[-2] ^= 1
+
+    group.on_config_factory_sync_reset(index)
+    group.on_config_update(index, *LUMI_LIST[0])
+    group._process_message(bytes(damaged))
+    group.on_config_factory_sync_end(index)
+    assert not manager.config_complete(device.uid)
+    with pytest.raises(ValueError, match="not finished reporting"):
+        presets.save(device.uid, "damaged")
+
+    group.on_config_factory_sync_reset(index)
+    group.on_config_update(index, *LUMI_LIST[0])
+    group.on_config_factory_sync_end(index)
+    assert manager.config_complete(device.uid)
+    group._process_message(bytes(damaged))
+    assert manager.config_complete(device.uid), "a finished list is not affected"
+
+
+def test_one_connection_reads_and_writes_a_devices_settings(connected, presets):
+    """A Block on USB can also be listed by the Block it is joined to."""
+    manager, first, _connection, device = connected
+    other_connection = MockMidiConnection()
+    second = DeviceGroup(other_connection)
+    second.state = GroupState.REQUESTING_TOPOLOGY
+    second._process_message(
+        _build_topology_packet(["LPM0000000000002", device.serial], [(0, 0, 1, 0)])
+    )
+    second.on_packet_ack(1, 0)
+    manager._groups["lightpad"] = Mock(group=second)
+
+    def report(group, index, settings):
+        group.on_config_factory_sync_reset(index)
+        for setting in settings:
+            group.on_config_update(index, *setting)
+
+    report(first, device.topology_index, LUMI_LIST[:1])
+    report(second, 1, LUMI_LIST)
+    second.on_config_factory_sync_end(1)
+    assert not manager.config_complete(device.uid), "the other connection's list may be old"
+    with pytest.raises(ValueError, match="not finished reporting"):
+        presets.save(device.uid, "partial")
+
+    other_connection.sent.clear()
+    item, _value, low, _high = LUMI_LIST[0]
+    assert manager.set_config(device.uid, item, low)
+    assert manager.request_config_sync(device.uid)
+    assert other_connection.sent == []
+
+    report(first, device.topology_index, LUMI_LIST)
+    first.on_config_factory_sync_end(device.topology_index)
+    saved = presets.save(device.uid, "whole").values
+    assert {value.item for value in saved} == {setting[0] for setting in LUMI_LIST}

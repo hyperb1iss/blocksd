@@ -12,6 +12,12 @@ from blocksd.config import schema
 from blocksd.config.presets import PresetStore
 
 
+@pytest.fixture(autouse=True)
+def _keep_logging_unconfigured(monkeypatch):
+    """A handler added here would outlive the test and write to its closed stream."""
+    monkeypatch.setattr(daemon, "setup_logging", Mock())
+
+
 def test_windows_uses_roaming_configuration_and_websocket(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(schema, "sys", SimpleNamespace(platform="win32"))
@@ -44,7 +50,7 @@ async def test_windows_foreground_signal_shutdown_restores_handlers(monkeypatch,
     api = Mock(start=AsyncMock(), stop=AsyncMock())
     web = Mock(start=AsyncMock(), stop=AsyncMock())
     monkeypatch.setattr(daemon, "sys", SimpleNamespace(platform="win32"))
-    monkeypatch.setattr(daemon, "TopologyManager", lambda: manager)
+    monkeypatch.setattr(daemon, "TopologyManager", Mock(return_value=manager))
     monkeypatch.setattr(daemon, "ApiServer", Mock(return_value=api))
     monkeypatch.setattr(daemon, "WebServer", Mock(return_value=web))
     monkeypatch.setattr(daemon, "PresetStore", lambda: PresetStore(tmp_path / "presets.json"))

@@ -293,6 +293,7 @@ class ApiCommands:
             "serial": device.serial if device else None,
             "values": [config_value_dict(cv) for cv in values.values()],
             "schema": setting_schema(list(values)),
+            "complete": self._manager.config_complete(uid),
         }
         if msg_id:
             resp["id"] = msg_id
@@ -402,9 +403,7 @@ class ApiCommands:
 
     def _handle_topology(self, msg_id: str | None) -> dict[str, Any]:
         devices = [_device_to_dict(d) for d in self._manager.devices]
-        connections: list[dict[str, Any]] = []
-        for group in self._manager.groups:
-            connections.extend(_connection_to_dict(c) for c in group.topology.connections)
+        connections = [_connection_to_dict(c) for c in self._manager.connections]
 
         resp: dict[str, Any] = {
             "type": "topology_response",

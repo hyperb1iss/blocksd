@@ -45,13 +45,21 @@ from blocksd.protocol.builder import (
     build_program_event,
     build_request_topology,
 )
-from blocksd.protocol.constants import SERIAL_DUMP_REQUEST, TOPOLOGY_INDEX_MASTER, BitSize
+from blocksd.protocol.constants import (
+    DNA_PING_INTERVAL_S,
+    LIFECYCLE_TICK_S,
+    MASTER_PING_INTERVAL_S,
+    ROLI_SYSEX_HEADER,
+    SERIAL_DUMP_REQUEST,
+    TOPOLOGY_INDEX_MASTER,
+    BitSize,
+)
 from blocksd.protocol.decoder import decode_packet
 from blocksd.protocol.remote_heap import RemoteHeap
 from blocksd.protocol.serial import is_serial_response, parse_serial_response
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Container
 
     from blocksd.device.connection import MidiTransport
 
@@ -63,11 +71,9 @@ TOPOLOGY_REQUEST_INTERVAL = 1.0  # seconds between topology requests
 TOPOLOGY_TIMEOUT = 30.0  # give up after this long without topology
 MAX_TOPOLOGY_REQUESTS = 4
 API_PING_TIMEOUT = 6.0  # seconds before device considered disconnected (C++ pingTimeoutSeconds)
-MASTER_PING_INTERVAL = 0.4  # 400ms for master block
-DNA_PING_INTERVAL = 1.666  # ~1666ms for DNA-connected blocks
 SERIAL_REQUEST_INTERVAL = 0.3  # 300ms between serial dump requests
 SERIAL_TIMEOUT = 5.0  # give up serial after 5s
-TICK_INTERVAL = 0.2  # 200ms lifecycle timer (matches C++ timerInterval)
+TICK_INTERVAL = LIFECYCLE_TICK_S  # matches C++ timerInterval
 
 
 class GroupState(StrEnum):
@@ -93,10 +99,22 @@ class DeviceGroup:
     Implements the PacketHandler protocol to receive decoded device messages.
     """
 
-    def __init__(self, conn: MidiTransport) -> None:
+    def __init__(
+        self,
+        conn: MidiTransport,
+        *,
+        master_ping_interval: float = MASTER_PING_INTERVAL_S,
+        dna_ping_interval: float = DNA_PING_INTERVAL_S,
+        replaces: DeviceGroup | None = None,
+    ) -> None:
+        """Take over a port, along with the silent devices a failed group left listed."""
         self.conn = conn
+        self._master_ping_interval = master_ping_interval
+        self._dna_ping_interval = dna_ping_interval
         self.state = GroupState.REQUESTING_SERIAL
-        self.topology = Topology()
+        self.topology = replaces.topology if replaces else Topology()
+        # A dead port fails again every few seconds, so only its first failure is news.
+        self._failure_level = logging.DEBUG if replaces else logging.WARNING
         self.master_uid: int = 0
         self.master_serial: str = ""
 
@@ -105,12 +123,15 @@ class DeviceGroup:
         self._incoming_connections: list[_IncomingConnection] = []
         self._devices: dict[int, DeviceInfo] = {}  # uid → DeviceInfo
         self._pings: dict[int, PingEntry] = {}  # uid → PingEntry
+        self._listed_at: dict[int, float] = {}  # uid → when a topology first listed it
+        self._silent: set[int] = set()  # UIDs already logged as not answering
         self._end_api_sent: set[int] = set()  # UIDs that received endAPIMode this session
         self._heaps: dict[int, RemoteHeap] = {}  # uid → RemoteHeap
         self._led_programs: dict[int, LEDProgram] = {}
         self._custom_programs: dict[int, ProgramUpload] = {}
         self._compiling: dict[int, tuple[str, RemoteHeap]] = {}
         self._config: dict[int, dict[int, ConfigValue]] = {}  # uid → {item → ConfigValue}
+        self._config_complete: dict[int, bool] = {}  # uid → list ended; absent until one starts
 
         # Timing
         self._last_topology_request = 0.0
@@ -127,6 +148,7 @@ class DeviceGroup:
         self.on_button_event: list[Callable[[ButtonEvent], None]] = []
         self.on_config_changed: list[Callable[[int, ConfigValue], None]] = []
         self.on_config_reset: list[Callable[[int], None]] = []
+        self.on_config_complete: list[Callable[[int], None]] = []
 
     async def run(self) -> None:
         """Main lifecycle loop — runs until connection closes or failure."""
@@ -154,7 +176,8 @@ class DeviceGroup:
         except asyncio.CancelledError:
             pass
         finally:
-            self._remove_all_devices()
+            if self.state is not GroupState.FAILED:
+                self.remove_all_devices()
             self.conn.close()
 
     # ── Packet processing ─────────────────────────────────────────────────
@@ -163,8 +186,18 @@ class DeviceGroup:
         """Route an incoming SysEx message."""
         if is_serial_response(data):
             self._handle_serial_response(data)
-        else:
-            decode_packet(data, self)
+        elif not decode_packet(data, self) and data.startswith(ROLI_SYSEX_HEADER):
+            self._abandon_open_lists()
+
+    def _abandon_open_lists(self) -> None:
+        """Stop counting on settings lists that a damaged packet interrupted.
+
+        The packet may have held settings, so the end marker no longer proves
+        that the list is whole. Its next reset starts a new one.
+        """
+        log.warning("Damaged packet from %s", self.conn.name)
+        for uid in [uid for uid, complete in self._config_complete.items() if not complete]:
+            del self._config_complete[uid]
 
     # ── Serial handling ───────────────────────────────────────────────────
 
@@ -187,44 +220,53 @@ class DeviceGroup:
             case GroupState.REQUESTING_SERIAL:
                 self._tick_serial(now)
             case GroupState.REQUESTING_TOPOLOGY:
-                self._tick_topology(now)
+                self._keep_topology_current(now)
             case GroupState.RUNNING:
                 self._tick_running(now)
 
     def _tick_serial(self, now: float) -> None:
         if now - self._serial_start_time > SERIAL_TIMEOUT:
             # Serial optional — proceed without it
-            log.warning("Serial timeout, proceeding without master serial")
+            log.log(self._failure_level, "Serial timeout, proceeding without master serial")
             self.state = GroupState.REQUESTING_TOPOLOGY
             return
         if now - self._last_serial_request > SERIAL_REQUEST_INTERVAL:
             self._send_serial_request()
 
-    def _tick_topology(self, now: float) -> None:
-        should_request = (
-            now - self._last_topology_received > TOPOLOGY_TIMEOUT
-            and now - self._last_topology_request > TOPOLOGY_REQUEST_INTERVAL
-            and self._topology_requests_sent < MAX_TOPOLOGY_REQUESTS
-        )
-        if should_request:
-            self._send_topology_request()
+    def _keep_topology_current(self, now: float) -> None:
+        """Request topology when it is due, and give up when nobody answers.
 
-        if self._topology_requests_sent >= MAX_TOPOLOGY_REQUESTS and not self._devices:
-            log.error("Failed to get topology from %s", self.conn.name)
-            self.state = GroupState.FAILED
-
-    def _tick_running(self, now: float) -> None:
-        # Topology re-request: matches C++ timerCallback condition exactly.
-        # _schedule_topology_request() resets _last_topology_received to 0.0,
-        # making this fire immediately (with 1s cooldown) after a device timeout.
+        _schedule_topology_request() clears _last_topology_received, so after a
+        device timeout this asks again at once. If no request is answered, the
+        group fails and the next scan opens the port afresh, as the C++ host does
+        through failedToGetTopology. Unlike that host, it keeps a connection on
+        which some device still answers, and goes on asking there.
+        """
+        if now - self._last_topology_request <= TOPOLOGY_REQUEST_INTERVAL:
+            return
+        unanswered = self._last_topology_received == 0.0
+        if unanswered and self._topology_requests_sent >= MAX_TOPOLOGY_REQUESTS:
+            if not self._pings:
+                log.log(
+                    self._failure_level,
+                    "No reply from %s; reopening the port until it answers",
+                    self.conn.name,
+                )
+                self.state = GroupState.FAILED
+                return
+            self._topology_requests_sent = 0
         if (
             now - self._last_topology_received > TOPOLOGY_TIMEOUT
-            and now - self._last_topology_request > TOPOLOGY_REQUEST_INTERVAL
             and self._topology_requests_sent < MAX_TOPOLOGY_REQUESTS
         ):
             self._send_topology_request()
 
+    def _tick_running(self, now: float) -> None:
+        self._keep_topology_current(now)
+        if self.state is GroupState.FAILED:
+            return
         self._check_api_timeouts(now)
+        self._log_silent_devices(now)
         self._start_api_on_unconnected()
         self._send_pings(now)
         self._flush_heaps(now)
@@ -238,6 +280,11 @@ class DeviceGroup:
 
     def _start_api_on_unconnected(self) -> None:
         """Send beginAPIMode to devices not yet API-connected.
+
+        Repeats on every tick for as long as a device stays listed, as C++
+        startApiModeOnConnectedBlocks does. The first reply is the only sign that
+        a listed device can take commands, and nothing else would prompt one
+        from a device that starts answering without leaving the topology.
 
         endAPIMode is sent exactly ONCE per device per group session to reset
         any stale state from a previous connection. It is never re-sent even
@@ -264,13 +311,13 @@ class DeviceGroup:
         Matches C++ BlockImplementation::handleTimerTick: ping interval is
         measured from last SEND time only (not ACK time). This keeps the
         cadence steady regardless of ACK latency — critical for DNA devices
-        where the 5000ms device-side timeout is tight against the 1666ms interval.
+        where the 5000ms device-side timeout is tight against the ping interval.
         """
         for uid, ping in self._pings.items():
             dev = self._devices.get(uid)
             if dev is None:
                 continue
-            interval = MASTER_PING_INTERVAL if dev.is_master else DNA_PING_INTERVAL
+            interval = self._master_ping_interval if dev.is_master else self._dna_ping_interval
             if now - ping.last_ping_sent > interval:
                 self.conn.send(build_ping(dev.address))
                 ping.last_ping_sent = now
@@ -287,8 +334,31 @@ class DeviceGroup:
         for uid in timed_out:
             dev = self._devices.get(uid)
             log.warning("Ping timeout: device %s", dev.serial if dev else uid)
-            self._remove_device(uid)
-            self._schedule_topology_request()
+            self._drop_api_connection(uid)
+
+    def _drop_api_connection(self, uid: int) -> None:
+        """Forget a device that stopped answering and look for it again.
+
+        The public topology keeps listing it, no longer ready, until the next
+        topology packet says whether it is still attached.
+        """
+        self._remove_device(uid)
+        self._schedule_topology_request()
+        self._notify_topology_changed()
+
+    def _log_silent_devices(self, now: float) -> None:
+        """Log each listed device once when it goes unanswered past the ping timeout."""
+        for uid, dev in self._devices.items():
+            silent_for = now - self._listed_at[uid]
+            if dev.ready or uid in self._silent or silent_for <= API_PING_TIMEOUT:
+                continue
+            self._silent.add(uid)
+            log.warning(
+                "Device %s is in the topology but has not answered for %.0f seconds; "
+                "commands to it will fail until it answers",
+                dev.serial,
+                silent_for,
+            )
 
     def _update_api_ping(self, uid: int) -> None:
         """Record an ACK from a device — marks it as API-connected."""
@@ -303,10 +373,19 @@ class DeviceGroup:
                 # Leave the factory program active until a lighting request arrives.
                 if uid not in self._heaps:
                     self._heaps[uid] = RemoteHeap(heap_size_for_block(dev.block_type))
+                dev.ready = True
+                if uid in self._silent:
+                    self._silent.remove(uid)
+                    log.info(
+                        "Device %s is answering after %.0f seconds of silence",
+                        dev.serial,
+                        now - self._listed_at[uid],
+                    )
                 if not self.request_config_sync(uid):
                     log.warning("Could not request settings from %s", dev.serial)
                 for cb in self.on_device_added:
                     cb(dev)
+                self._notify_topology_changed()
 
     def get_heap(self, uid: int) -> RemoteHeap | None:
         """Get the RemoteHeap for a device, or None if not API-connected."""
@@ -363,8 +442,7 @@ class DeviceGroup:
         self._custom_programs.pop(uid, None)
         self._clear_program_settings(uid)
         if not self.conn.send(build_begin_api_mode(dev.address)):
-            self._remove_device(uid)
-            self._schedule_topology_request()
+            self._drop_api_connection(uid)
             raise OSError(
                 "Saved program requested, but API reconnection failed; reconnect the device"
             )
@@ -372,6 +450,7 @@ class DeviceGroup:
 
     def _clear_program_settings(self, uid: int) -> None:
         self._config.pop(uid, None)
+        self._config_complete.pop(uid, None)
         for cb in self.on_config_reset:
             cb(uid)
 
@@ -461,9 +540,24 @@ class DeviceGroup:
 
     # ── Config management ────────────────────────────────────────────────
 
+    def is_answering(self, uid: int) -> bool:
+        """Whether commands sent on this connection can reach a device."""
+        return uid in self._pings
+
     def get_config(self, uid: int) -> dict[int, ConfigValue]:
         """Get all known config values for a device."""
         return dict(self._config.get(uid, {}))
+
+    def config_complete(self, uid: int) -> bool:
+        """Whether the known settings are the device's whole active list.
+
+        The device brackets each list with factorySyncReset and factorySyncEnd,
+        and sends one unprompted when its program changes. Neither carries a
+        count, so only a list seen from start to end is known to be whole. A
+        device that never sends the end is never complete: silence cannot be
+        told apart from a lost message.
+        """
+        return self._config_complete.get(uid, False)
 
     def set_config(self, uid: int, item: int, value: int) -> bool:
         """Send a config set command to a device."""
@@ -516,22 +610,40 @@ class DeviceGroup:
         """Remove a device from tracking (preserves _end_api_sent guard)."""
         dev = self._devices.pop(uid, None)
         self._pings.pop(uid, None)
+        self._listed_at.pop(uid, None)
+        self._silent.discard(uid)
         self._heaps.pop(uid, None)
         self._led_programs.pop(uid, None)
         self._custom_programs.pop(uid, None)
         self._compiling.pop(uid, None)
         self._config.pop(uid, None)
+        self._config_complete.pop(uid, None)
         # NOTE: _end_api_sent is intentionally NOT cleared here.
         # If the device reappears (e.g. transient DNA glitch), we skip
         # endAPIMode since the device is likely still in API mode.
         if dev:
+            dev.ready = False
             log.info("Device removed: %s", dev.serial)
             for cb in self.on_device_removed:
                 cb(dev)
 
-    def _remove_all_devices(self) -> None:
+    def _announce_departures(self, listed: Container[str] = ()) -> None:
+        """Report devices that stopped answering earlier and are now gone.
+
+        They left _devices when they timed out, but the public topology kept
+        listing them, so clients still show them.
+        """
+        for dev in self.topology.devices:
+            if dev.uid not in self._devices and dev.serial not in listed:
+                for cb in self.on_device_removed:
+                    cb(dev)
+
+    def remove_all_devices(self) -> None:
+        """Report every listed device as removed, whether or not it was answering."""
+        self._announce_departures()
         for uid in list(self._devices):
             self._remove_device(uid)
+        self.topology = Topology()
 
     def _schedule_topology_request(self) -> None:
         self._topology_requests_sent = 0
@@ -552,6 +664,9 @@ class DeviceGroup:
                 if self._uid_from_index(c.dev1_idx) and self._uid_from_index(c.dev2_idx)
             ],
         )
+        self._notify_topology_changed()
+
+    def _notify_topology_changed(self) -> None:
         for cb in self.on_topology_changed:
             cb(self.topology)
 
@@ -607,6 +722,7 @@ class DeviceGroup:
 
         self._update_device_list()
         self._rebuild_topology()
+        self._failure_level = logging.WARNING
 
         if first_topology:
             self.state = GroupState.RUNNING
@@ -719,13 +835,17 @@ class DeviceGroup:
 
     def on_config_factory_sync_end(self, device_index: int) -> None:
         uid = self._uid_from_index(device_index)
-        if uid:
+        if uid in self._config_complete:
+            self._config_complete[uid] = True
+            for cb in self.on_config_complete:
+                cb(uid)
             log.debug("Factory sync complete for device %d", uid)
 
     def on_config_factory_sync_reset(self, device_index: int) -> None:
         uid = self._uid_from_index(device_index)
         if uid:
             self._config.pop(uid, None)
+            self._config_complete[uid] = False
             for cb in self.on_config_reset:
                 cb(uid)
             log.debug("Factory sync reset for device %d", uid)
@@ -741,6 +861,7 @@ class DeviceGroup:
         incoming_serials = {d.serial for d in self._incoming_devices}
 
         # Remove devices no longer in topology
+        self._announce_departures(incoming_serials)
         to_remove = [
             uid for uid, dev in self._devices.items() if dev.serial not in incoming_serials
         ]
@@ -765,6 +886,7 @@ class DeviceGroup:
                 dev.battery_level = inc.battery_level
                 dev.battery_charging = inc.battery_charging
             else:
+                self._listed_at[uid] = time.monotonic()
                 self._devices[uid] = DeviceInfo(
                     uid=uid,
                     topology_index=inc.topology_index,
