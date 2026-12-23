@@ -42,7 +42,8 @@ class UnixSocketClaim:
         self._prepare_directory()
         self._lock = os.open(
             self._path.with_name(f"{self._path.name}.lock"),
-            os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW,
+            # Without O_NONBLOCK, opening a FIFO left at this path never returns.
+            os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
             0o600,
         )
         try:

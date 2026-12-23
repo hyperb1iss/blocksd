@@ -137,12 +137,18 @@ class ApiServer(_ApiTransport):
         """Bind the socket and start accepting connections."""
         if self._server is not None:
             return
-        self._server = await asyncio.start_unix_server(
-            self._accept,
-            sock=self._claim.acquire(),
-            limit=MAX_MESSAGE_SIZE,
-            cleanup_socket=False,
-        )
+        listener = self._claim.acquire()
+        try:
+            self._server = await asyncio.start_unix_server(
+                self._accept,
+                sock=listener,
+                limit=MAX_MESSAGE_SIZE,
+                cleanup_socket=False,
+            )
+        except BaseException:
+            self._claim.release()
+            listener.close()
+            raise
 
         # Wire up event broadcasting
         self._attach_events()
@@ -311,6 +317,9 @@ class WebServer(_ApiTransport):
         """Close WebSockets, join all clients, and release callback ownership."""
         if self._server is not None:
             open_connections = self._server.connections
+            # The library stops listening in a later loop turn. A connection
+            # accepted until then would escape abort_clients() below.
+            self._server.server.close()
             self._server.close()
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(_CLOSE_GRACE_SECONDS):

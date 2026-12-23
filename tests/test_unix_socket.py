@@ -8,10 +8,12 @@ import socket
 import tempfile
 import threading
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
 from blocksd.api.server import ApiServer
+from blocksd.api.unix_socket import UnixSocketClaim
 from blocksd.topology.manager import TopologyManager
 
 
@@ -149,6 +151,41 @@ async def test_shutdown_leaves_a_socket_bound_by_another_program(path):
         await server.stop()
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.connect(str(path))
+
+
+async def test_a_daemon_that_takes_no_lock_keeps_its_socket(path):
+    """Version 0.8.0 and older are recognized only by answering."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as older:
+        older.bind(str(path))
+        older.listen()
+        inode = path.lstat().st_ino
+        with pytest.raises(FileExistsError, match="already active"):
+            await ApiServer(TopologyManager(), path).start()
+        assert path.lstat().st_ino == inode
+
+
+async def test_a_failed_start_can_be_retried(monkeypatch, path):
+    server = ApiServer(TopologyManager(), path, web_url="first")
+    with monkeypatch.context() as patch:
+        patch.setattr(asyncio, "start_unix_server", AsyncMock(side_effect=OSError("no memory")))
+        with pytest.raises(OSError, match="no memory"):
+            await server.start()
+    assert not path.exists()
+    await server.start()
+    try:
+        assert await owner_of(path) == "first"
+    finally:
+        await server.stop()
+
+
+def test_a_fifo_at_the_lock_path_does_not_block_startup(path):
+    os.mkfifo(path.with_name(f"{path.name}.lock"))
+    claim = UnixSocketClaim(path)
+    starting = threading.Thread(target=lambda: claim.acquire().close(), daemon=True)
+    starting.start()
+    starting.join(5)
+    assert not starting.is_alive()
+    claim.release()
 
 
 async def test_live_datagram_socket_is_not_reclaimed(path):

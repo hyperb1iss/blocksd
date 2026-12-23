@@ -2,7 +2,9 @@
 
 import asyncio
 import base64
+import gc
 import json
+import socket
 import tempfile
 from pathlib import Path
 from unittest.mock import Mock
@@ -49,6 +51,24 @@ async def test_stop_closes_idle_clients_and_detaches_events(socket_dir, transpor
         writer.close()
         await writer.wait_closed()
         await server.stop()
+
+
+# asyncio itself drops a connection that is accepted while the listener closes, and leaves
+# its socket to the garbage collector.
+@pytest.mark.filterwarnings("ignore::ResourceWarning")
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.parametrize("turns", range(7))
+async def test_stop_does_not_wait_for_a_client_that_is_just_connecting(turns):
+    server = WebServer(TopologyManager(), port=0)
+    await server.start()
+    assert server._server is not None
+    with socket.create_connection(server._server.sockets[0].getsockname()):
+        for _ in range(turns):
+            await asyncio.sleep(0)
+        async with asyncio.timeout(3):
+            await server.stop()
+    del server
+    gc.collect()
 
 
 @pytest.mark.parametrize("answers", [True, False])
