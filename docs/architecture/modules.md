@@ -164,7 +164,7 @@ The asyncio main loop. Creates the TopologyManager, starts the API server, handl
 
 ### `config/schema.py` and `config/loader.py`
 
-Pydantic-based configuration schema and TOML file loader. Parses settings into DaemonConfig. API and web settings are applied; timing fields are currently not forwarded to the topology runtime.
+Pydantic-based configuration schema and TOML file loader. Parses settings into DaemonConfig and refuses values outside their documented range.
 
 ### `config/presets.py`
 

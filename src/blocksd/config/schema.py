@@ -26,8 +26,8 @@ _PingInterval = Annotated[float, Field(ge=LIFECYCLE_TICK_S, le=_MAX_PING_INTERVA
 class DaemonConfig(BaseModel):
     """Top-level daemon configuration."""
 
-    # Blocks have batteries, so one whose cable was reseated is still in API mode.
-    # A scan within the timeout finds it before that lapses.
+    # A Block has a battery, so one moved to another port is still in API mode if a
+    # scan finds that port within the timeout.
     scan_interval: float = Field(
         default=DEVICE_SCAN_INTERVAL_S, ge=LIFECYCLE_TICK_S, le=_API_MODE_TIMEOUT_S
     )

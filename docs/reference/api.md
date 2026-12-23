@@ -158,7 +158,7 @@ Only Lightpad Block and Lightpad Block M advertise nonzero grid dimensions and a
 
 `ready` is `true` while the device is answering the daemon, which is when it can take commands. A device is listed as soon as the block topology includes it, so `ready` is `false` for a moment after it connects. It also turns `false` when a device goes 6 seconds without answering, even if the topology still lists it. Commands to that device fail until it answers again.
 
-To wait for a device, subscribe first and then send `discover`. `device_added` arrives when a device becomes ready, and `topology_changed` arrives whenever any device's `ready` value changes. Releases before this field was added omit it.
+To wait for a device, subscribe first and then send `discover`. `device_added` arrives when a device becomes ready, and `topology_changed` arrives whenever the `ready` value of a listed device changes. Unplugging a USB device sends `device_removed` for each device behind it instead. Releases before this field was added omit it.
 
 ::: warning
 `ready` describes the device connection, not the lighting renderer. An accepted frame can still be waiting for renderer initialisation; request `program_status` to inspect that separately.

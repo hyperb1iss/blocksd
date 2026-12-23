@@ -50,7 +50,9 @@ web_allowed_origins = []       # trusted app origins
 
 The defaults match ROLI's own host software, and most setups never need to change them. The limits come from the firmware: a device leaves API mode after 5 seconds without a ping. The daemon refuses to start with a value outside its range and names the setting.
 
-**`scan_interval`** is the time between checks for connected or removed USB devices, from 0.2 to 5.0 seconds. A longer interval means less background work, and a newly connected device takes up to that long to appear. Blocks run on battery, so one whose cable was reseated is still in API mode; the 5-second limit lets a scan find it before that lapses.
+**`scan_interval`** is the time between checks for connected or removed USB devices, from 0.2 to 5.0 seconds. A longer interval means less background work, and a newly connected device takes up to that long to appear. Blocks run on battery, so one moved to another USB port keeps its session if a scan finds it within the firmware's 5-second limit.
+
+A cable unplugged and reconnected between two scans looks unchanged to the next one. The daemon notices when the device stops answering, and reopens the connection after 10 to 15 seconds.
 
 **`ping_interval_master`** and **`ping_interval_dna`** set how often the daemon pings the USB block and the blocks attached to it by DNA connector, from 0.2 to 2.3 seconds. A shorter interval gives a device more chances to hear a ping when a connection drops messages. The upper limit keeps a device connected when a single ping is lost. Pings are checked every 200 ms, so each one goes out up to 200 ms after it is due.
 
