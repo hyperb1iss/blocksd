@@ -9,6 +9,8 @@ export interface Device {
   grid_height: number;
   key_count?: number;
   firmware_version: string | null;
+  /** False while the block is attached but not answering the daemon. */
+  ready: boolean;
 }
 export interface DeviceConnection {
   device1_uid: number;

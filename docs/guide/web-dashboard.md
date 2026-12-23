@@ -23,7 +23,9 @@ The lit Block is the selected one. Touches and button presses appear on the draw
 
 Settings come from the daemon's shared metadata and device-reported ranges. MIDI modes use selectors, boolean settings use switches, and numeric settings use a slider with an exact value beside it. A slider sends its value once, when you let go of the pointer or the arrow key. A typed value sends on Enter or when you leave the field, and Escape cancels it. A number outside the device's range is not sent; the range appears under the field. An unavailable range leaves a setting read-only. The dashboard does not guess which settings a device program supports.
 
-Opening a Block or pressing **refresh** requests the hardware's active factory settings. Controls populate as the device reports them.
+Opening a Block or pressing **refresh** requests the hardware's active factory settings. Controls populate as the device reports them. If the list stops partway, the page says so and **refresh** reads it again.
+
+A Block marked **not answering** is attached but does not reply to the daemon, so nothing sent to it will work. Its settings return when it answers. If it stays that way, turn the Block off and on.
 
 After changing a setting, wait for device confirmation. A successful send remains pending until the device reports the requested value. A rejected value or missing readback is shown as an error, and the control returns to the last value the device reported. Saving a preset captures reported values rather than an unconfirmed edit.
 
@@ -31,7 +33,7 @@ The daemon status at the bottom of the sidebar opens the version and address.
 
 ## Presets
 
-Save a named snapshot from a device's **presets** tab. Only writable settings with valid reported values are saved; the dashboard reports any excluded settings. The presets page lists saved setups, including those belonging to disconnected devices.
+Save a named snapshot from a device's **presets** tab. Saving waits until the device has reported its whole list, so a preset never misses settings that were still arriving. Only writable settings with valid reported values are saved; the dashboard reports any excluded settings. The presets page lists saved setups, including those belonging to disconnected devices.
 
 - **Apply** sends a snapshot to its original device and waits for setting readback.
 - **Apply on connect** selects the preset for the next USB connection or daemon start. Enabling it does not immediately change settings. Only one preset per device can be selected.

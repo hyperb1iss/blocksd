@@ -8,13 +8,19 @@ export interface WriteState {
   value: number;
   message?: string;
 }
+/** Quiet time after which an unfinished list is taken to have stopped arriving. */
+const STALLED_MS = 4000;
+
 export function useDeviceSettings(device: Device) {
   const { request, subscribe, connected } = useBlocksd();
+  const answering = connected && device.ready;
   const [values, setValues] = useState<ConfigValue[]>([]);
   const [schema, setSchema] = useState<ConfigMetadata[]>([]);
   const [writes, setWrites] = useState<Record<number, WriteState>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [complete, setComplete] = useState(false);
+  const [stalled, setStalled] = useState(false);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const active = useRef(true);
   const generation = useRef(0);
@@ -32,6 +38,7 @@ export function useDeviceSettings(device: Device) {
       if (!active.current || current !== generation.current) return;
       setValues(result.values);
       setSchema(result.schema ?? []);
+      setComplete(result.complete);
     } catch (cause) {
       if (active.current && current === generation.current)
         setError(cause instanceof Error ? cause.message : 'could not read settings.');
@@ -43,10 +50,11 @@ export function useDeviceSettings(device: Device) {
   useEffect(() => {
     active.current = true;
     generation.current += 1;
-    if (connected) void refresh();
+    if (answering) void refresh();
     else {
       setValues([]);
       setWrites({});
+      setComplete(false);
       setLoading(false);
     }
     return () => {
@@ -55,7 +63,16 @@ export function useDeviceSettings(device: Device) {
       for (const timer of timers.current.values()) clearTimeout(timer);
       timers.current.clear();
     };
-  }, [connected, refresh]);
+  }, [answering, refresh]);
+
+  // Every arriving setting restarts the wait, so a long list is not called stalled.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `values` is the restart signal
+  useEffect(() => {
+    setStalled(false);
+    if (complete || !answering) return;
+    const timer = setTimeout(() => setStalled(true), STALLED_MS);
+    return () => clearTimeout(timer);
+  }, [complete, answering, values, loading]);
 
   useEffect(
     () =>
@@ -69,6 +86,11 @@ export function useDeviceSettings(device: Device) {
           setWrites({});
           setError('');
           setLoading(false);
+          setComplete(false);
+          return;
+        }
+        if (msg.type === 'config_complete' && msg.serial === device.serial) {
+          setComplete(true);
           return;
         }
         if (msg.type !== 'config_changed' || msg.serial !== device.serial) return;
@@ -158,5 +180,16 @@ export function useDeviceSettings(device: Device) {
     },
     [request, device.serial, markPending],
   );
-  return { values, schema, writes, loading, error, refresh, setValue, markPending };
+  return {
+    values,
+    schema,
+    writes,
+    loading,
+    error,
+    /** `reading` until the block says its list has ended, or `stalled` if it stops partway. */
+    list: complete ? 'complete' : stalled ? 'stalled' : 'reading',
+    refresh,
+    setValue,
+    markPending,
+  } as const;
 }

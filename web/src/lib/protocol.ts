@@ -61,6 +61,8 @@ export interface ConfigValuesResponse {
   serial?: string;
   schema?: ConfigMetadata[];
   values: ConfigValue[];
+  /** Whether the block has reported its whole list. */
+  complete: boolean;
   id?: string;
 }
 
@@ -117,6 +119,12 @@ export interface ConfigResetEvent {
   serial?: string;
 }
 
+export interface ConfigCompleteEvent {
+  type: 'config_complete';
+  uid: number;
+  serial?: string;
+}
+
 export interface TouchEvent {
   type: 'touch';
   uid: number;
@@ -153,6 +161,7 @@ export type ServerMessage =
   | TopologyChangedEvent
   | ConfigChangedEvent
   | ConfigResetEvent
+  | ConfigCompleteEvent
   | TouchEvent
   | ButtonEvent
   | { type: 'subscribed'; events: string[] }

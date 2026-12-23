@@ -308,6 +308,14 @@ input[type="range"]:disabled {
   background: #10232a;
   color: var(--color-cyan);
 }
+.message.warning {
+  border-color: #6b6433;
+  background: #211f18;
+  color: var(--color-yellow);
+}
+.message.warning p {
+  color: var(--color-text);
+}
 .message.error {
   border-color: #7a3444;
   background: #2a121d;

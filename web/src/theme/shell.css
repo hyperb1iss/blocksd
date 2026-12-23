@@ -89,6 +89,10 @@
   margin-left: auto;
   font: 13px var(--font-mono);
 }
+
+.nav-label .silent {
+  color: var(--color-yellow);
+}
 .block-glyph {
   flex-shrink: 0;
   width: 32px;

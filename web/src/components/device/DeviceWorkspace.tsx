@@ -29,6 +29,7 @@ export function DeviceWorkspace({
   );
   const pending =
     presetPending || Object.values(settings.writes).some(write => write.status === 'pending');
+  const answering = connected && device.ready;
   const active = view === 'presets' || view === 'program' ? view : 'settings';
   const tab = (id: string, to: string, label: string, count?: number) => (
     <Link to={to} aria-current={active === id ? 'page' : undefined} preventScrollReset>
@@ -51,6 +52,15 @@ export function DeviceWorkspace({
           </div>
         </dl>
       </header>
+      {connected && !device.ready && (
+        <div className="message warning" role="status">
+          <strong>not answering</strong>
+          <p>
+            blocksd can see this block but gets no reply, so nothing sent to it will work. if this
+            lasts, turn the block off and on.
+          </p>
+        </div>
+      )}
       <div className="tabs">
         <nav aria-label={`${deviceName(device)} sections`}>
           {tab('settings', base, 'settings')}
@@ -61,7 +71,7 @@ export function DeviceWorkspace({
           <button
             className="button quiet"
             type="button"
-            disabled={!connected || settings.loading || pending}
+            disabled={!answering || settings.loading || pending}
             onClick={() => void settings.refresh()}
             aria-label="refresh device settings"
           >
@@ -69,7 +79,9 @@ export function DeviceWorkspace({
           </button>
         )}
       </div>
-      {active === 'settings' && <SettingsPanel settings={settings} locked={presetPending} />}
+      {active === 'settings' && (
+        <SettingsPanel settings={settings} answering={answering} locked={presetPending} />
+      )}
       {active === 'presets' && (
         <PresetLibrary
           library={library}
@@ -80,7 +92,10 @@ export function DeviceWorkspace({
           <SavePreset
             serial={device.serial}
             library={library}
-            disabled={!connected || !settings.values.length || pending || settings.loading}
+            reading={answering && settings.list !== 'complete'}
+            disabled={
+              !answering || !settings.values.length || pending || settings.list !== 'complete'
+            }
           />
         </PresetLibrary>
       )}

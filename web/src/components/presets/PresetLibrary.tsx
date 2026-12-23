@@ -7,10 +7,13 @@ import { BlockGlyph, Icon } from '../Icon';
 export function SavePreset({
   serial,
   disabled,
+  reading,
   library,
 }: {
   serial: string;
   disabled: boolean;
+  /** The block is still sending its settings, so a preset would miss some. */
+  reading: boolean;
   library: Library;
 }) {
   const [name, setName] = useState('');
@@ -24,7 +27,7 @@ export function SavePreset({
     >
       <input
         aria-label="preset name"
-        placeholder="preset name"
+        placeholder={reading ? 'waiting for every setting' : 'preset name'}
         value={name}
         maxLength={80}
         onChange={event => setName(event.target.value)}
@@ -147,7 +150,7 @@ function PresetRow({
   const applying = library.presets.some(
     item => item.serial === preset.serial && library.applications[item.id]?.status === 'pending',
   );
-  const online = connected && device !== undefined;
+  const online = connected && device?.ready === true;
   const locked = !connected || library.busy;
   const count = `${preset.values.length} setting${preset.values.length === 1 ? '' : 's'}`;
   return (
@@ -163,6 +166,7 @@ function PresetRow({
               <span>not connected</span>
             </>
           )}
+          {connected && device?.ready === false && <span>not answering</span>}
           {!application && <span>{count}</span>}
           {application && (
             <span className={`write-status ${application.status}`} role="status">
