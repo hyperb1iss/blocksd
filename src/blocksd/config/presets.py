@@ -241,14 +241,13 @@ class PresetService:
         return device
 
     def _connection_session(self, uid: int) -> DeviceGroup | None:
-        return next(
-            (
-                group
-                for group in self.manager.groups
-                if any(device.uid == uid for device in group.topology.devices)
-            ),
-            None,
+        """The connection on which a device answers, or else the first that lists it."""
+        listing = (
+            group
+            for group in self.manager.groups
+            if any(device.uid == uid for device in group.topology.devices)
         )
+        return max(listing, key=lambda group: group.is_answering(uid), default=None)
 
     def _mark_attempted(self, uid: int) -> None:
         if group := self._connection_session(uid):

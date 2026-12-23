@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from blocksd.device.models import (
         ButtonEvent,
         ConfigValue,
+        DeviceConnection,
         DeviceInfo,
         Topology,
         TouchEvent,
@@ -72,11 +73,32 @@ class TopologyManager:
 
     @property
     def devices(self) -> list[DeviceInfo]:
-        """All currently connected devices across all groups."""
-        result: list[DeviceInfo] = []
-        for entry in self._groups.values():
-            result.extend(entry.group.topology.devices)
-        return result
+        """All currently connected devices, each listed once.
+
+        Two connections can list the same device: a Block with its own USB cable,
+        or one that moved away from a connection that stopped answering. The
+        record from a connection on which it answers wins.
+        """
+        listed: dict[int, DeviceInfo] = {}
+        for group in self.groups:
+            for device in group.topology.devices:
+                if device.uid not in listed or (device.ready and not listed[device.uid].ready):
+                    listed[device.uid] = device
+        return list(listed.values())
+
+    @property
+    def connections(self) -> list[DeviceConnection]:
+        """Links between the listed devices, from the connections that listed them."""
+        devices = self.devices
+        links: list[DeviceConnection] = []
+        for group in self.groups:
+            uids = {own.uid for own in group.topology.devices if any(own is dev for dev in devices)}
+            links.extend(
+                link
+                for link in group.topology.connections
+                if link.device1_uid in uids and link.device2_uid in uids
+            )
+        return links
 
     @property
     def groups(self) -> list[DeviceGroup]:
@@ -91,11 +113,7 @@ class TopologyManager:
 
     def find_device(self, uid: int) -> DeviceInfo | None:
         """Find a device by UID across all groups."""
-        for entry in self._groups.values():
-            for dev in entry.group.topology.devices:
-                if dev.uid == uid:
-                    return dev
-        return None
+        return next((device for device in self.devices if device.uid == uid), None)
 
     def set_key_led_data(self, uid: int, pixel_data: bytes | bytearray) -> bool:
         """Route an RGB565 key frame to its connected LUMI."""
@@ -210,7 +228,7 @@ class TopologyManager:
         entry = self._groups.pop(key, None)
         if task := self._tasks.pop(key, None):
             task.cancel()
-        elif entry:
+        if entry and entry.group.state is GroupState.FAILED:
             entry.group.remove_all_devices()
         log.info("Removed device group for %s", entry.pair.name if entry else key)
 

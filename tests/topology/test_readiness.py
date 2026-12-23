@@ -6,12 +6,13 @@ import asyncio
 import json
 import logging
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
 import pytest
 
 from blocksd.api.server import ApiServer
+from blocksd.config.presets import PresetService, PresetStore
 from blocksd.protocol.constants import BitSize, DeviceCommand, MessageFromHost
 from blocksd.protocol.packing import Packed7BitReader
 from blocksd.topology import device_group, manager as manager_module
@@ -31,6 +32,9 @@ from tests.topology.test_device_group import (
     _build_topology_packet,
 )
 from tests.topology.test_timing import AnsweringTransport
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 KEYBOARD = "LKB0000000000001"
 LIGHTPAD = "LPM0000000000002"
@@ -344,3 +348,56 @@ async def test_shutdown_reports_the_blocks_of_a_dead_port(rig: Rig) -> None:
 
     await rig.manager._shutdown()
     assert len(rig.drain("device")) == len(SERIALS)
+
+
+async def test_a_port_that_leaves_as_its_group_gives_up_reports_its_blocks_once(rig: Rig) -> None:
+    """The group's task has ended, but its callback has not run yet."""
+    rig.advance(5)
+    rig.answering.clear()
+    rig.topology_answers = False
+    rig.advance(API_PING_TIMEOUT + MAX_TOPOLOGY_REQUESTS + 2)
+    rig.drain("device")
+    task = asyncio.create_task(asyncio.sleep(0))
+    await task
+    rig.manager._tasks["usb"] = task
+
+    rig.manager._remove_group("usb")
+    assert len(rig.drain("device")) == len(SERIALS)
+
+
+def test_a_block_moved_off_a_dead_port_is_listed_once(rig: Rig, tmp_path: Path) -> None:
+    rig.advance(5)
+    lightpad = rig.group._uid_from_serial(LIGHTPAD)
+    presets = PresetService(rig.manager, PresetStore(tmp_path / "presets.json"))
+    presets.start()
+    rig.answering.clear()
+    rig.topology_answers = False
+    rig.advance(API_PING_TIMEOUT + MAX_TOPOLOGY_REQUESTS + 2)
+    assert rig.group.state is GroupState.FAILED
+    assert len(rig.manager.connections) == 1
+
+    cable = MockMidiConnection()
+    moved = DeviceGroup(cable)
+    moved.on_config_changed = rig.manager.on_config_changed
+    moved.state = GroupState.REQUESTING_TOPOLOGY
+    moved._process_message(_build_topology_packet([LIGHTPAD]))
+    moved._process_message(_build_ack_packet(0))
+    rig.manager._groups["lightpad"] = Mock(group=moved)
+
+    assert rig.request("discover") == {KEYBOARD: False, LIGHTPAD: True}
+    assert len(rig.manager.devices) == len(SERIALS)
+    assert rig.manager.connections == []
+    found = rig.manager.find_device(lightpad)
+    assert found is not None and found.ready
+
+    # A preset that applies on connect must not undo later edits, even though the
+    # dead port's group is replaced every few seconds.
+    moved.on_config_factory_sync_reset(0)
+    moved.on_config_update(0, 2, 1, 0, 5)
+    moved.on_config_factory_sync_end(0)
+    presets.save(lightpad, "mine", auto_restore=True)
+    rig.manager._groups["usb"] = Mock(group=DeviceGroup(MockMidiConnection(), replaces=rig.group))
+    cable.sent.clear()
+    moved.on_config_update(0, 2, 4, 0, 5)
+    assert cable.sent == []
+    assert rig.manager.get_config(lightpad)[2].value == 4
