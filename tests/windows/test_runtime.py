@@ -12,6 +12,12 @@ from blocksd.config import schema
 from blocksd.config.presets import PresetStore
 
 
+@pytest.fixture(autouse=True)
+def _keep_logging_unconfigured(monkeypatch):
+    """A handler added here would outlive the test and write to its closed stream."""
+    monkeypatch.setattr(daemon, "setup_logging", Mock())
+
+
 def test_windows_uses_roaming_configuration_and_websocket(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(schema, "sys", SimpleNamespace(platform="win32"))

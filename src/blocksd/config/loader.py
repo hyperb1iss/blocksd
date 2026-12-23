@@ -42,9 +42,10 @@ def _parse_config(path: Path) -> DaemonConfig:
     except ValueError as error:
         raise ValueError(f"Cannot read {path}: {error}") from error
     try:
-        return DaemonConfig(**data.get("daemon", data))
+        return DaemonConfig.model_validate(data.get("daemon", data))
     except ValidationError as error:
         problems = "; ".join(
-            f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}" for problem in error.errors()
+            f"{'.'.join(map(str, problem['loc'])) or 'daemon'}: {problem['msg']}"
+            for problem in error.errors()
         )
         raise ValueError(f"Invalid settings in {path}: {problems}") from error
