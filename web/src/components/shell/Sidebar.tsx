@@ -42,7 +42,11 @@ export function Sidebar({
               <span className="nav-label">
                 {name}
                 <small>
-                  <Battery device={device} />
+                  {device.silent ? (
+                    <span className="silent">not answering</span>
+                  ) : (
+                    <Battery device={device} />
+                  )}
                   {names.indexOf(name) !== names.lastIndexOf(name) && (
                     <span className="nav-serial">{device.serial.slice(-4)}</span>
                   )}
@@ -98,8 +102,9 @@ function ConnectionDetails() {
         </div>
       </dl>
       <p>
-        the lit block is the selected one. its colors are a drawing, not an LED readback. touches
-        and buttons are live. musical MIDI goes straight to your DAW.
+        while blocksd is lighting a block, the drawing shows the colors on it. otherwise the moving
+        light marks the block you selected. touches and buttons are live. musical MIDI goes straight
+        to your DAW.
       </p>
     </details>
   );

@@ -499,6 +499,11 @@ class DeviceGroup:
         self._flush_heap(uid, heap, time.monotonic())
         return True
 
+    def led_colors(self, uid: int) -> bytes | None:
+        """RGB565 colors on a device whose lighting program is running, else None."""
+        program = self._led_programs.get(uid)
+        return program.colors() if program else None
+
     def _flush_heaps(self, now: float) -> None:
         """Send pending heap changes and retransmit timed-out packets."""
         for uid, heap in self._heaps.items():

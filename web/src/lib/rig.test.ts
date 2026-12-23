@@ -14,6 +14,7 @@ const block = (block_type: string): Device => ({
   grid_width: 0,
   grid_height: 0,
   firmware_version: null,
+  ready: true,
 });
 const link = (a: Device, port1: number, b: Device, port2: number): DeviceConnection => ({
   device1_uid: a.uid,

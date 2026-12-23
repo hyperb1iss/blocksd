@@ -4,8 +4,8 @@ import type { ProgramStatusResponse } from '../lib/protocol';
 import type { DeviceProgram } from '../lib/types';
 import { useBlocksd } from './useBlocksd';
 
-export function useDeviceProgram(serial: string) {
-  const { connected, request } = useBlocksd();
+export function useDeviceProgram(serial: string, answering: boolean) {
+  const { request } = useBlocksd();
   const [program, setProgram] = useState<DeviceProgram | null>(null);
   const [statusError, setStatusError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -38,13 +38,13 @@ export function useDeviceProgram(serial: string) {
         if (!stopped) timer = setTimeout(() => void poll(), 1000);
       }
     };
-    if (connected) void poll();
+    if (answering) void poll();
     return () => {
       stopped = true;
       clearTimeout(timer);
       generation.current += 1;
     };
-  }, [connected, request, serial]);
+  }, [answering, request, serial]);
 
   const load = useCallback(
     async (file: File, includeFiles: File[] = []) => {
@@ -107,5 +107,5 @@ export function useDeviceProgram(serial: string) {
     }
   }, [request, serial]);
 
-  return { program, statusError, loadError, busy, load, restore, connected };
+  return { program, statusError, loadError, busy, load, restore };
 }

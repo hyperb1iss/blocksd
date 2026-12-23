@@ -15,22 +15,33 @@ const stateLabels: Record<DeviceProgram['state'], string> = {
   unresponsive: 'not answering',
 };
 
-function describe(connected: boolean, program: DeviceProgram | null): string {
-  if (!connected) return 'reconnect to read the current program.';
+function describe(silent: boolean, program: DeviceProgram | null): string {
+  if (silent) return 'the block has to answer before its program can be read.';
   if (!program) return 'reading the current program.';
   if (program.state === 'uploaded' && program.owner === 'custom')
     return 'the block has the whole program. blocksd cannot tell whether it is running.';
   return lowerFirst(program.message);
 }
 
-export function ProgramPanel({ serial }: { serial: string }) {
-  const { program, statusError, loadError, busy, load, restore, connected } =
-    useDeviceProgram(serial);
+export function ProgramPanel({
+  serial,
+  answering,
+  silent,
+}: {
+  serial: string;
+  answering: boolean;
+  /** Not just unready while it connects. */
+  silent: boolean;
+}) {
+  const { program, statusError, loadError, busy, load, restore } = useDeviceProgram(
+    serial,
+    answering,
+  );
   const [file, setFile] = useState<File | null>(null);
   const [includes, setIncludes] = useState<File[]>([]);
   const fileError = programFilesError(file, includes);
   const loading = busy !== null || program?.state === 'compiling' || program?.state === 'uploading';
-  const disabled = !connected || loading;
+  const disabled = !answering || loading;
   const replaced = program !== null && program.owner !== 'device';
   const state = busy ?? program?.state;
   const problem = fileError || loadError;
@@ -39,7 +50,7 @@ export function ProgramPanel({ serial }: { serial: string }) {
       <section aria-label="current program">
         <div className="program-title">
           <h2>{program?.name ?? 'device program'}</h2>
-          {state && connected && (
+          {state && (
             <span className={`state ${state}`} role="status">
               {busy ?? (program && stateLabels[program.state])}
             </span>
@@ -50,7 +61,7 @@ export function ProgramPanel({ serial }: { serial: string }) {
             {lowerFirst(statusError)}
           </p>
         ) : (
-          <p aria-live="polite">{describe(connected, program)}</p>
+          <p aria-live="polite">{describe(silent, program)}</p>
         )}
         {replaced && (
           <>
@@ -67,7 +78,7 @@ export function ProgramPanel({ serial }: { serial: string }) {
             <button
               type="button"
               className="button"
-              disabled={!connected || busy !== null || program.state === 'compiling'}
+              disabled={busy !== null || program.state === 'compiling'}
               onClick={() => void restore()}
             >
               {busy === 'restoring' ? 'restoring' : 'restore saved program'}

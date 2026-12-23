@@ -19,6 +19,7 @@ export type Request =
     ))
   | { type: 'config_set'; uid: number; item: number; value: number; id?: string }
   | { type: 'frame'; uid: number; pixels: string; id?: string }
+  | { type: 'led_get'; serial: string; id?: string }
   | { type: 'brightness'; uid: number; value: number }
   | { type: 'program_status'; serial: string; id?: string }
   | { type: 'program_reset'; serial: string; id?: string }
@@ -61,6 +62,8 @@ export interface ConfigValuesResponse {
   serial?: string;
   schema?: ConfigMetadata[];
   values: ConfigValue[];
+  /** Whether the block has reported its whole list. */
+  complete: boolean;
   id?: string;
 }
 
@@ -72,6 +75,14 @@ export interface ConfigAckResponse {
   message?: string;
   item: number;
   ok: boolean;
+  id?: string;
+}
+
+export interface LedColorsResponse {
+  type: 'led_colors';
+  uid: number;
+  /** Base64 RGB888 pixels, or null while blocksd is not lighting the block. */
+  pixels: string | null;
   id?: string;
 }
 
@@ -117,6 +128,12 @@ export interface ConfigResetEvent {
   serial?: string;
 }
 
+export interface ConfigCompleteEvent {
+  type: 'config_complete';
+  uid: number;
+  serial?: string;
+}
+
 export interface TouchEvent {
   type: 'touch';
   uid: number;
@@ -148,11 +165,13 @@ export type ServerMessage =
   | ConfigValuesResponse
   | ConfigAckResponse
   | ProgramStatusResponse
+  | LedColorsResponse
   | DeviceAddedEvent
   | DeviceRemovedEvent
   | TopologyChangedEvent
   | ConfigChangedEvent
   | ConfigResetEvent
+  | ConfigCompleteEvent
   | TouchEvent
   | ButtonEvent
   | { type: 'subscribed'; events: string[] }

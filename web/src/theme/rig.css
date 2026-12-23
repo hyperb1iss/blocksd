@@ -39,6 +39,14 @@
 .block[aria-current] canvas {
   box-shadow: 0 0 0 2px var(--color-cyan);
 }
+/* Attached, but not answering the daemon. */
+.block.silent {
+  background: var(--color-void);
+}
+.block.silent canvas {
+  opacity: 0.45;
+  box-shadow: 0 0 0 1.5px var(--color-yellow);
+}
 /* Two contacts bridging the seam at each DNA port that is joined. */
 .pin {
   position: absolute;

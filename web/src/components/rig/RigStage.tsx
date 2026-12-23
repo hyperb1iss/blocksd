@@ -76,8 +76,10 @@ export function RigStage({
                   <Link
                     key={device.serial}
                     to={`/device/${encodeURIComponent(device.serial)}`}
-                    className="block"
-                    aria-label={deviceName(device)}
+                    className={device.silent ? 'block silent' : 'block'}
+                    aria-label={
+                      device.silent ? `${deviceName(device)}, not answering` : deviceName(device)
+                    }
                     aria-current={active ? 'true' : undefined}
                     title={deviceName(device)}
                     style={{
@@ -88,7 +90,7 @@ export function RigStage({
                       rotate: `${rotation * 90}deg`,
                     }}
                   >
-                    <BlockSurface device={device} unit={unit} lit={active} />
+                    <BlockSurface device={device} unit={unit} lit={active && device.ready} />
                   </Link>
                 );
               })}

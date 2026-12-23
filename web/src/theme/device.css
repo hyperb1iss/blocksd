@@ -338,3 +338,7 @@ dd {
     flex: 1;
   }
 }
+.device-header + .message {
+  margin-top: 24px;
+  margin-bottom: 0;
+}

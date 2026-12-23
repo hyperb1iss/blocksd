@@ -90,6 +90,11 @@ class LEDProgram:
             self._first_query = now
         return (RENDERER_READY_MARKER, self.kind, self._nonce)
 
+    def colors(self) -> bytes | None:
+        """The RGB565 frame a running renderer was last given, or None before it runs."""
+        self._sync_generation()
+        return self._pixels if self.ready else None
+
     def status(self, now: float | None = None) -> ProgramStatus:
         """Report execution readiness separately from transport acknowledgement."""
         self._sync_generation()

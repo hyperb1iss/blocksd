@@ -1,16 +1,26 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { SettingsList } from '../../hooks/useDeviceSettings';
 import type { PresetLibrary as Library } from '../../hooks/usePresets';
 import { blockTypeOf, deviceName, lowerFirst } from '../../lib/format';
 import type { Device, Preset } from '../../lib/types';
 import { BlockGlyph, Icon } from '../Icon';
 
+const placeholders: Record<SettingsList, string> = {
+  complete: 'preset name',
+  reading: 'waiting for every setting',
+  stalled: 'some settings are missing',
+};
+
 export function SavePreset({
   serial,
   disabled,
+  list,
   library,
 }: {
   serial: string;
   disabled: boolean;
+  /** Until the block has sent every setting, a preset would miss some. */
+  list: SettingsList;
   library: Library;
 }) {
   const [name, setName] = useState('');
@@ -24,7 +34,7 @@ export function SavePreset({
     >
       <input
         aria-label="preset name"
-        placeholder="preset name"
+        placeholder={placeholders[list]}
         value={name}
         maxLength={80}
         onChange={event => setName(event.target.value)}
@@ -147,7 +157,7 @@ function PresetRow({
   const applying = library.presets.some(
     item => item.serial === preset.serial && library.applications[item.id]?.status === 'pending',
   );
-  const online = connected && device !== undefined;
+  const online = connected && device?.ready === true;
   const locked = !connected || library.busy;
   const count = `${preset.values.length} setting${preset.values.length === 1 ? '' : 's'}`;
   return (
@@ -163,6 +173,7 @@ function PresetRow({
               <span>not connected</span>
             </>
           )}
+          {connected && device?.silent && <span>not answering</span>}
           {!application && <span>{count}</span>}
           {application && (
             <span className={`write-status ${application.status}`} role="status">
