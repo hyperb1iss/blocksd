@@ -138,6 +138,7 @@ class ApiServer(_ApiTransport):
         if self._server is not None:
             return
         listener = self._claim.acquire()
+        assert sys.platform != "win32"  # the claim refuses there
         try:
             self._server = await asyncio.start_unix_server(
                 self._accept,
