@@ -91,6 +91,23 @@ async def test_websocket_wait_times_out_without_confirmation(web_server):
     await asyncio.to_thread(exchange)
 
 
+async def test_websocket_events_outlast_the_request_timeout(web_server):
+    server, port = web_server
+    loop = asyncio.get_running_loop()
+    event = {"type": "device_removed", "uid": 7}
+
+    def exchange():
+        with client.DaemonClient(websocket_url=f"ws://127.0.0.1:{port}/ws") as connection:
+            connection.request("subscribe", events=["device"])
+            connection.timeout = 0.02
+            loop.call_soon_threadsafe(
+                loop.call_later, 0.1, server._broadcaster._broadcast, "device", event
+            )
+            assert next(connection.events()) == event
+
+    await asyncio.to_thread(exchange)
+
+
 def test_windows_rejects_socket_option_and_disabled_web(monkeypatch):
     monkeypatch.setattr(client, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(client, "load_config", lambda: DaemonConfig())

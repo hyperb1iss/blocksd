@@ -99,10 +99,13 @@ class DaemonClient:
     def __exit__(self, *_args: object) -> None:
         self._cleanup.close()
 
-    def _read(self, deadline: float) -> dict[str, Any]:
+    def _read(self, deadline: float | None) -> dict[str, Any]:
+        """Return the next message, waiting indefinitely without a deadline."""
         if self._websocket is not None:
             try:
-                data = self._websocket.recv(timeout=max(0, deadline - time.monotonic()))
+                data = self._websocket.recv(
+                    timeout=None if deadline is None else max(0, deadline - time.monotonic())
+                )
             except TimeoutError as exc:
                 raise ClientError(
                     "Timed out waiting for the daemon or device confirmation."
@@ -112,8 +115,8 @@ class DaemonClient:
             return _decode_message(data)
         assert self._socket is not None
         while b"\n" not in self._buffer:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
                 raise ClientError("Timed out waiting for the daemon or device confirmation.")
             self._socket.settimeout(remaining)
             try:
@@ -158,6 +161,11 @@ class DaemonClient:
             message = self._events.popleft() if self._events else self._read(deadline)
             if predicate(message):
                 return message
+
+    def events(self) -> Generator[dict[str, Any]]:
+        """Yield subscribed events until the connection fails."""
+        while True:
+            yield self._events.popleft() if self._events else self._read(None)
 
     def select_device(self, serial: str | None = None) -> dict[str, Any]:
         devices = self.request("discover")["devices"]
