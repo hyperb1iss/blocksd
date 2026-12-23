@@ -12,7 +12,11 @@ from blocksd.protocol.builder import build_config_request_factory_sync
 from blocksd.topology.detector import MidiPortPair
 from blocksd.topology.device_group import DeviceGroup, GroupState
 from blocksd.topology.manager import TopologyManager
-from tests.topology.test_device_group import MockMidiConnection, _build_topology_packet
+from tests.topology.test_device_group import (
+    MockMidiConnection,
+    _build_ack_packet,
+    _build_topology_packet,
+)
 
 # SDK addRequestFactorySyncMessage: message 0x10, command 0x02, checksum 0x44.
 FACTORY_SYNC = bytes.fromhex("f00021107700100244f7")
@@ -314,3 +318,55 @@ def test_completion_belongs_to_one_device_and_ends_with_its_connection():
     assert group.config_complete(keyboard.uid)
     group._remove_device(keyboard.uid)
     assert not group.config_complete(keyboard.uid)
+
+
+def test_a_damaged_packet_keeps_its_list_from_counting_as_complete(connected, presets):
+    manager, group, _connection, device = connected
+    index = device.topology_index
+    damaged = bytearray(_build_ack_packet(index))
+    damaged[-2] ^= 1
+
+    group.on_config_factory_sync_reset(index)
+    group.on_config_update(index, *LUMI_LIST[0])
+    group._process_message(bytes(damaged))
+    group.on_config_factory_sync_end(index)
+    assert not manager.config_complete(device.uid)
+    with pytest.raises(ValueError, match="not finished reporting"):
+        presets.save(device.uid, "damaged")
+
+    group.on_config_factory_sync_reset(index)
+    group.on_config_update(index, *LUMI_LIST[0])
+    group.on_config_factory_sync_end(index)
+    assert manager.config_complete(device.uid)
+    group._process_message(bytes(damaged))
+    assert manager.config_complete(device.uid), "a finished list is not affected"
+
+
+def test_completion_describes_the_settings_that_are_returned(connected, presets):
+    """A Block on USB can also be listed by the Block it is joined to."""
+    manager, first, _connection, device = connected
+    second = DeviceGroup(MockMidiConnection())
+    second.state = GroupState.REQUESTING_TOPOLOGY
+    second._process_message(
+        _build_topology_packet(["LPM0000000000002", device.serial], [(0, 0, 1, 0)])
+    )
+    second.on_packet_ack(1, 0)
+    manager._groups["lightpad"] = Mock(group=second)
+    everything = {setting[0] for setting in LUMI_LIST}
+
+    def start(group, index):
+        group.on_config_factory_sync_reset(index)
+        group.on_config_update(index, *LUMI_LIST[0])
+
+    def finish(group, index):
+        for setting in LUMI_LIST[1:]:
+            group.on_config_update(index, *setting)
+        group.on_config_factory_sync_end(index)
+
+    start(first, device.topology_index)
+    start(second, 1)
+    assert not manager.config_complete(device.uid)
+    finish(second, 1)
+    assert manager.config_complete(device.uid)
+    assert set(manager.get_config(device.uid)) == everything
+    assert {v.item for v in presets.save(device.uid, "whole").values} == everything

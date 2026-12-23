@@ -49,6 +49,7 @@ from blocksd.protocol.constants import (
     DNA_PING_INTERVAL_S,
     LIFECYCLE_TICK_S,
     MASTER_PING_INTERVAL_S,
+    ROLI_SYSEX_HEADER,
     SERIAL_DUMP_REQUEST,
     TOPOLOGY_INDEX_MASTER,
     BitSize,
@@ -180,8 +181,18 @@ class DeviceGroup:
         """Route an incoming SysEx message."""
         if is_serial_response(data):
             self._handle_serial_response(data)
-        else:
-            decode_packet(data, self)
+        elif not decode_packet(data, self) and data.startswith(ROLI_SYSEX_HEADER):
+            self._abandon_open_lists()
+
+    def _abandon_open_lists(self) -> None:
+        """Stop counting on settings lists that a damaged packet interrupted.
+
+        The packet may have held settings, so the end marker no longer proves
+        that the list is whole. Its next reset starts a new one.
+        """
+        log.warning("Damaged packet from %s", self.conn.name)
+        for uid in [uid for uid, complete in self._config_complete.items() if not complete]:
+            del self._config_complete[uid]
 
     # ── Serial handling ───────────────────────────────────────────────────
 

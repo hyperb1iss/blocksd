@@ -103,15 +103,22 @@ class TopologyManager:
 
     def get_config(self, uid: int) -> dict[int, ConfigValue]:
         """Get all known config values for a device."""
-        for entry in self._groups.values():
-            cfg = entry.group.get_config(uid)
-            if cfg:
-                return cfg
-        return {}
+        group = self._settings_group(uid)
+        return group.get_config(uid) if group else {}
 
     def config_complete(self, uid: int) -> bool:
-        """Whether a device has reported its whole active settings list."""
-        return any(entry.group.config_complete(uid) for entry in self._groups.values())
+        """Whether get_config returns the device's whole active settings list."""
+        group = self._settings_group(uid)
+        return group is not None and group.config_complete(uid)
+
+    def _settings_group(self, uid: int) -> DeviceGroup | None:
+        """Choose one connection to answer for a device's settings.
+
+        A Block on its own USB cable can also be listed by the Block it is
+        joined to, and each connection receives its own settings list.
+        """
+        reporting = [g for g in self.groups if g.get_config(uid) or g.config_complete(uid)]
+        return max(reporting, key=lambda group: group.config_complete(uid), default=None)
 
     def set_config(self, uid: int, item: int, value: int) -> bool:
         """Set a config value on a device."""
