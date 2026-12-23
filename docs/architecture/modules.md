@@ -156,6 +156,10 @@ Lighting, settings, and LittleFoot commands. They are clients of the running dae
 
 Install and remove the background service: a systemd user service with udev rules on Linux, or a LaunchAgent on macOS.
 
+### `tray.py` and the `tray/` package
+
+The optional Linux tray companion, a client of the running daemon: `state.py` decides what the menu says, `sni.py` serves it over D-Bus, and `app.py` connects both to the daemon and its service.
+
 ## Other Modules
 
 ### `daemon.py`

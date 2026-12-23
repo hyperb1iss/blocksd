@@ -27,9 +27,11 @@ The tray has been checked on GNOME 51. KDE Plasma and other panels read the same
 ## The menu
 
 - The first line and the icon show whether the daemon is online. The icon is dimmed while it is offline.
-- Each connected device is listed with its battery level. The menu updates as devices come and go.
+- Each connected device has a row, which appears and disappears as devices come and go. Clicking it opens the dashboard.
+- The battery level is the last one the daemon read. The daemon stops asking about 90 seconds after a device connects, so the number can be old.
+- **not answering** means the device is attached but has stopped replying to the daemon. It can also show for a moment while a device connects.
 - **open dashboard** opens the address the daemon reports. It is hidden when `web_enabled` is off.
-- **start**, **stop** and **restart service** control the service that `blocksd install` set up.
+- **start**, **stop** and **restart service** control the service that `blocksd install` set up. If the service is running while the daemon shows as offline, restart it.
 - **quit tray** closes the icon and leaves the daemon running.
 
 If you started the daemon yourself with `blocksd run`, the menu shows its devices without service controls. Stop it from the terminal it runs in.
