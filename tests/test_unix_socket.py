@@ -1,6 +1,7 @@
 """Ownership of the API socket path while daemons start and stop together."""
 
 import asyncio
+import contextlib
 import errno
 import json
 import os
@@ -181,7 +182,12 @@ async def test_a_failed_start_can_be_retried(monkeypatch, path):
 def test_a_fifo_at_the_lock_path_does_not_block_startup(path):
     os.mkfifo(path.with_name(f"{path.name}.lock"))
     claim = UnixSocketClaim(path)
-    starting = threading.Thread(target=lambda: claim.acquire().close(), daemon=True)
+
+    def acquire():
+        with contextlib.suppress(OSError):  # macOS cannot lock a FIFO and says so
+            claim.acquire().close()
+
+    starting = threading.Thread(target=acquire, daemon=True)
     starting.start()
     starting.join(5)
     assert not starting.is_alive()

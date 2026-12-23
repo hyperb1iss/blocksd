@@ -145,7 +145,7 @@ class ApiServer(_ApiTransport):
                 limit=MAX_MESSAGE_SIZE,
                 cleanup_socket=False,
             )
-        except BaseException:
+        except OSError:
             self._claim.release()
             listener.close()
             raise

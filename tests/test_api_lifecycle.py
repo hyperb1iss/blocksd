@@ -41,7 +41,9 @@ async def test_stop_closes_idle_clients_and_detaches_events(socket_dir, transpor
         async with asyncio.timeout(2):
             await server.stop()
             assert await reader.read() == b""
-        assert not manager.on_device_added
+        callbacks = [name for name in vars(manager) if name.startswith("on_")]
+        assert "on_config_complete" in callbacks
+        assert not any(getattr(manager, name) for name in callbacks)
         assert not server._clients
         await server.start()
         assert len(manager.on_device_added) == 1
