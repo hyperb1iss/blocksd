@@ -45,7 +45,14 @@ from blocksd.protocol.builder import (
     build_program_event,
     build_request_topology,
 )
-from blocksd.protocol.constants import SERIAL_DUMP_REQUEST, TOPOLOGY_INDEX_MASTER, BitSize
+from blocksd.protocol.constants import (
+    DNA_PING_INTERVAL_S,
+    LIFECYCLE_TICK_S,
+    MASTER_PING_INTERVAL_S,
+    SERIAL_DUMP_REQUEST,
+    TOPOLOGY_INDEX_MASTER,
+    BitSize,
+)
 from blocksd.protocol.decoder import decode_packet
 from blocksd.protocol.remote_heap import RemoteHeap
 from blocksd.protocol.serial import is_serial_response, parse_serial_response
@@ -63,11 +70,9 @@ TOPOLOGY_REQUEST_INTERVAL = 1.0  # seconds between topology requests
 TOPOLOGY_TIMEOUT = 30.0  # give up after this long without topology
 MAX_TOPOLOGY_REQUESTS = 4
 API_PING_TIMEOUT = 6.0  # seconds before device considered disconnected (C++ pingTimeoutSeconds)
-MASTER_PING_INTERVAL = 0.4  # 400ms for master block
-DNA_PING_INTERVAL = 1.666  # ~1666ms for DNA-connected blocks
 SERIAL_REQUEST_INTERVAL = 0.3  # 300ms between serial dump requests
 SERIAL_TIMEOUT = 5.0  # give up serial after 5s
-TICK_INTERVAL = 0.2  # 200ms lifecycle timer (matches C++ timerInterval)
+TICK_INTERVAL = LIFECYCLE_TICK_S  # matches C++ timerInterval
 
 
 class GroupState(StrEnum):
@@ -93,8 +98,16 @@ class DeviceGroup:
     Implements the PacketHandler protocol to receive decoded device messages.
     """
 
-    def __init__(self, conn: MidiTransport) -> None:
+    def __init__(
+        self,
+        conn: MidiTransport,
+        *,
+        master_ping_interval: float = MASTER_PING_INTERVAL_S,
+        dna_ping_interval: float = DNA_PING_INTERVAL_S,
+    ) -> None:
         self.conn = conn
+        self._master_ping_interval = master_ping_interval
+        self._dna_ping_interval = dna_ping_interval
         self.state = GroupState.REQUESTING_SERIAL
         self.topology = Topology()
         self.master_uid: int = 0
@@ -274,13 +287,13 @@ class DeviceGroup:
         Matches C++ BlockImplementation::handleTimerTick: ping interval is
         measured from last SEND time only (not ACK time). This keeps the
         cadence steady regardless of ACK latency — critical for DNA devices
-        where the 5000ms device-side timeout is tight against the 1666ms interval.
+        where the 5000ms device-side timeout is tight against the ping interval.
         """
         for uid, ping in self._pings.items():
             dev = self._devices.get(uid)
             if dev is None:
                 continue
-            interval = MASTER_PING_INTERVAL if dev.is_master else DNA_PING_INTERVAL
+            interval = self._master_ping_interval if dev.is_master else self._dna_ping_interval
             if now - ping.last_ping_sent > interval:
                 self.conn.send(build_ping(dev.address))
                 ping.last_ping_sent = now

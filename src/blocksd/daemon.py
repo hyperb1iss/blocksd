@@ -35,7 +35,11 @@ async def run_daemon(config: DaemonConfig) -> None:
             "Windows uses the local WebSocket API. Remove api_socket and set api_enabled = false."
         )
 
-    manager = TopologyManager()
+    manager = TopologyManager(
+        scan_interval=config.scan_interval,
+        master_ping_interval=config.ping_interval_master,
+        dna_ping_interval=config.ping_interval_dna,
+    )
     manager.on_device_added.append(_on_device_added)
     manager.on_device_removed.append(_on_device_removed)
     manager.on_topology_changed.append(_on_topology_changed)

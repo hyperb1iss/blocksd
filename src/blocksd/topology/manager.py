@@ -7,7 +7,11 @@ import logging
 from typing import TYPE_CHECKING
 
 from blocksd.device.connection import open_connection
-from blocksd.protocol.constants import DEVICE_SCAN_INTERVAL_S
+from blocksd.protocol.constants import (
+    DEVICE_SCAN_INTERVAL_S,
+    DNA_PING_INTERVAL_S,
+    MASTER_PING_INTERVAL_S,
+)
 from blocksd.topology.detector import MidiPortPair, scan_for_blocks
 from blocksd.topology.device_group import DeviceGroup
 
@@ -33,7 +37,16 @@ class TopologyManager:
     lifecycle until cancelled.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        scan_interval: float = DEVICE_SCAN_INTERVAL_S,
+        master_ping_interval: float = MASTER_PING_INTERVAL_S,
+        dna_ping_interval: float = DNA_PING_INTERVAL_S,
+    ) -> None:
+        self._scan_interval = scan_interval
+        self._master_ping_interval = master_ping_interval
+        self._dna_ping_interval = dna_ping_interval
         self._groups: dict[str, _GroupEntry] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._running_tasks: set[asyncio.Task[None]] = set()
@@ -52,7 +65,7 @@ class TopologyManager:
         try:
             while True:
                 await self._scan_cycle()
-                await asyncio.sleep(DEVICE_SCAN_INTERVAL_S)
+                await asyncio.sleep(self._scan_interval)
         finally:
             await self._shutdown()
             log.info("Topology manager stopped")
@@ -155,7 +168,11 @@ class TopologyManager:
             log.exception("Failed to open MIDI ports for %s", pair.name)
             return
 
-        group = DeviceGroup(conn)
+        group = DeviceGroup(
+            conn,
+            master_ping_interval=self._master_ping_interval,
+            dna_ping_interval=self._dna_ping_interval,
+        )
         group.on_device_added = self.on_device_added
         group.on_device_removed = self.on_device_removed
         group.on_topology_changed = self.on_topology_changed

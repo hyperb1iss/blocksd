@@ -6,6 +6,8 @@ import logging
 import tomllib
 from typing import TYPE_CHECKING
 
+from pydantic import ValidationError
+
 from blocksd.config.schema import DaemonConfig
 from blocksd.paths import config_paths
 
@@ -36,4 +38,10 @@ def _parse_config(path: Path) -> DaemonConfig:
     log.info("Loading config from %s", path)
     with path.open("rb") as f:
         data = tomllib.load(f)
-    return DaemonConfig(**data.get("daemon", data))
+    try:
+        return DaemonConfig(**data.get("daemon", data))
+    except ValidationError as error:
+        problems = "; ".join(
+            f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}" for problem in error.errors()
+        )
+        raise ValueError(f"Invalid settings in {path}: {problems}") from error

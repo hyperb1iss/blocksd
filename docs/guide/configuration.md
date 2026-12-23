@@ -1,6 +1,6 @@
 # Configuration
 
-blocksd uses a TOML configuration file for daemon settings. Everything works out of the box with sensible defaults, so configuration is entirely optional. Use it to disable the web UI or change the socket path. Discovery and keepalive timing fields are currently parsed but are not connected to the runtime.
+blocksd uses a TOML configuration file for daemon settings. Everything works out of the box with sensible defaults, so configuration is entirely optional. Use it to disable the web UI, change the socket path, or adjust scan and keepalive timing.
 
 ## Config File Location
 
@@ -25,11 +25,10 @@ All settings live under a `[daemon]` section. Here's a fully annotated example s
 
 ```toml
 [daemon]
-# Parsed timing fields (currently not applied to the runtime)
-scan_interval = 1.5            # seconds between MIDI port scans
-ping_interval_master = 0.4     # keepalive ping to USB master (seconds)
-ping_interval_dna = 1.666      # keepalive ping to DNA-connected blocks (seconds)
-api_ping_timeout = 6.0         # seconds before declaring a device dead
+# Discovery and keepalive timing
+scan_interval = 1.5            # seconds between MIDI port scans (0.2 to 5.0)
+ping_interval_master = 0.4     # keepalive ping to USB master, seconds (0.2 to 2.3)
+ping_interval_dna = 1.666      # keepalive ping to DNA-connected blocks, seconds (0.2 to 2.3)
 
 # Logging
 verbose = false                # true = debug logging (same as -v flag)
@@ -49,7 +48,13 @@ web_allowed_origins = []       # trusted app origins
 
 ### Device Discovery
 
-The schema accepts `scan_interval`, `ping_interval_master`, `ping_interval_dna`, and `api_ping_timeout`, but the daemon does not pass these values into the topology runtime. Changing them currently has no effect. Runtime constants use 1.5-second scans, 400ms master pings, 1666ms DNA pings, and a 6-second host ACK timeout. The firmware's separate API mode timeout is 5 seconds.
+The defaults match ROLI's own host software, and most setups never need to change them. The limits come from the firmware: a device leaves API mode after 5 seconds without a ping. The daemon refuses to start with a value outside its range and names the setting.
+
+**`scan_interval`** is the time between checks for connected or removed USB devices, from 0.2 to 5.0 seconds. A longer interval means less background work, and a newly connected device takes up to that long to appear. Blocks run on battery, so one whose cable was reseated is still in API mode; the 5-second limit lets a scan find it before that lapses.
+
+**`ping_interval_master`** and **`ping_interval_dna`** set how often the daemon pings the USB block and the blocks attached to it by DNA connector, from 0.2 to 2.3 seconds. A shorter interval gives a device more chances to hear a ping when a connection drops messages. The upper limit keeps a device connected when a single ping is lost. Pings are checked every 200 ms, so each one goes out up to 200 ms after it is due.
+
+The daemon treats a device as gone after 6 seconds without an answer. That value is fixed because it has to outlast the firmware's 5-second timeout. Earlier releases accepted an `api_ping_timeout` setting but ignored it; the setting is gone, and files that still contain it load normally.
 
 ### Logging
 

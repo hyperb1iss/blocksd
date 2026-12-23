@@ -44,7 +44,7 @@ async def test_windows_foreground_signal_shutdown_restores_handlers(monkeypatch,
     api = Mock(start=AsyncMock(), stop=AsyncMock())
     web = Mock(start=AsyncMock(), stop=AsyncMock())
     monkeypatch.setattr(daemon, "sys", SimpleNamespace(platform="win32"))
-    monkeypatch.setattr(daemon, "TopologyManager", lambda: manager)
+    monkeypatch.setattr(daemon, "TopologyManager", Mock(return_value=manager))
     monkeypatch.setattr(daemon, "ApiServer", Mock(return_value=api))
     monkeypatch.setattr(daemon, "WebServer", Mock(return_value=web))
     monkeypatch.setattr(daemon, "PresetStore", lambda: PresetStore(tmp_path / "presets.json"))

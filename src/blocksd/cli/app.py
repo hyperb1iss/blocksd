@@ -31,11 +31,11 @@ def run(
     from blocksd.config.loader import load_config
     from blocksd.daemon import start
 
-    cfg = load_config(config)
-    cfg.verbose = cfg.verbose or verbose
-    if ctx.obj is not None:
-        cfg.api_socket = str(ctx.obj)
     try:
+        cfg = load_config(config)
+        cfg.verbose = cfg.verbose or verbose
+        if ctx.obj is not None:
+            cfg.api_socket = str(ctx.obj)
         start(cfg)
     except (ValueError, OSError) as exc:
         typer.echo(f"Error: {exc}", err=True)
