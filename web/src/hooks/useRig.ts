@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Device, DeviceConnection } from '../lib/types';
 import { useBlocksd } from './useBlocksd';
 
@@ -7,6 +7,8 @@ interface RigState {
   connections: DeviceConnection[];
 }
 const EMPTY: RigState = { devices: [], connections: [] };
+/** Every block is unready until its first answer, which takes well under a second. */
+const CONNECTING_MS = 2000;
 
 /**
  * Connected devices and the DNA links between them.
@@ -40,5 +42,30 @@ export function useRig(): RigState {
     const timer = setInterval(() => send({ type: 'topology' }), 5000);
     return () => clearInterval(timer);
   }, [connected, send]);
-  return rig;
+  const silent = useSilent(rig.devices);
+  return useMemo(
+    () => ({
+      ...rig,
+      devices: rig.devices.map(device =>
+        !device.ready && silent.has(device.serial) ? { ...device, silent: true } : device,
+      ),
+    }),
+    [rig, silent],
+  );
+}
+
+/** Serials of the blocks that have been unready for longer than connecting takes. */
+function useSilent(devices: Device[]): ReadonlySet<string> {
+  const [silent, setSilent] = useState<ReadonlySet<string>>(new Set());
+  const unready = devices
+    .filter(device => !device.ready)
+    .map(device => device.serial)
+    .join(' ');
+  useEffect(() => {
+    const serials = new Set(unready.split(' '));
+    setSilent(known => new Set([...known].filter(serial => serials.has(serial))));
+    const timer = setTimeout(() => setSilent(serials), CONNECTING_MS);
+    return () => clearTimeout(timer);
+  }, [unready]);
+  return silent;
 }

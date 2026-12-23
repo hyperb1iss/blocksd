@@ -8,6 +8,9 @@ export interface WriteState {
   value: number;
   message?: string;
 }
+/** `reading` until the block says its list has ended, or `stalled` if it stops partway. */
+export type SettingsList = 'reading' | 'stalled' | 'complete';
+
 /** Quiet time after which an unfinished list is taken to have stopped arriving. */
 const STALLED_MS = 4000;
 
@@ -65,14 +68,16 @@ export function useDeviceSettings(device: Device) {
     };
   }, [answering, refresh]);
 
-  // Every arriving setting restarts the wait, so a long list is not called stalled.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `values` is the restart signal
+  // Every new setting restarts the wait, so a long list is not called stalled. A changed
+  // value does not: it comes from an edit, not from the list.
+  const received = values.length;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `received` is the restart signal
   useEffect(() => {
     setStalled(false);
     if (complete || !answering) return;
     const timer = setTimeout(() => setStalled(true), STALLED_MS);
     return () => clearTimeout(timer);
-  }, [complete, answering, values, loading]);
+  }, [complete, answering, received, loading]);
 
   useEffect(
     () =>
@@ -186,8 +191,7 @@ export function useDeviceSettings(device: Device) {
     writes,
     loading,
     error,
-    /** `reading` until the block says its list has ended, or `stalled` if it stops partway. */
-    list: complete ? 'complete' : stalled ? 'stalled' : 'reading',
+    list: (complete ? 'complete' : stalled ? 'stalled' : 'reading') as SettingsList,
     refresh,
     setValue,
     markPending,

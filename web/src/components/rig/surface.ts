@@ -1,4 +1,4 @@
-import { shapeOf } from '../../lib/rig';
+import { shapeOf } from '../../lib/rig.ts';
 
 type RGB = readonly [number, number, number];
 const PURPLE: RGB = [225, 53, 255];
@@ -56,10 +56,15 @@ function wave(distance: number, { lit, elapsed }: SurfaceState): RGB {
   return mix(PURPLE, VIOLET, (behind - 3) / (WAVE_LENGTH - 4));
 }
 
-/** The real color of one pad or key, on top of the unlit material. */
-function shown(light: Uint8Array, index: number): RGB {
+/** The real color of one pad or key. Dim light adds to the unlit material, so it never darkens it. */
+function shown(light: Uint8Array, index: number, unlit: RGB = OFF): RGB {
   const color: RGB = [light[index * 3] ?? 0, light[index * 3 + 1] ?? 0, light[index * 3 + 2] ?? 0];
-  return mix(OFF, color, Math.max(...color) / 48);
+  const material = 1 - Math.max(...color) / 255;
+  return [
+    color[0] + unlit[0] * material,
+    color[1] + unlit[1] * material,
+    color[2] + unlit[2] * material,
+  ];
 }
 
 /** A cell near a finger, or cooling where one was. `closeness` is 1 right under it. */
@@ -146,7 +151,11 @@ function paintKeys(ctx: CanvasRenderingContext2D, state: SurfaceState, rounded: 
       width,
       height,
       rounded ? width * 0.42 : [0.02, 0.02, 0.05, 0.05],
-      state.light ? shown(state.light, note) : state.lit ? mix(BLACK_KEY, glow, 0.38) : BLACK_KEY,
+      state.light
+        ? shown(state.light, note, BLACK_KEY)
+        : state.lit
+          ? mix(BLACK_KEY, glow, 0.38)
+          : BLACK_KEY,
     );
   }
 }

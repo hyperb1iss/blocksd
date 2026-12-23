@@ -76,9 +76,9 @@ export function RigStage({
                   <Link
                     key={device.serial}
                     to={`/device/${encodeURIComponent(device.serial)}`}
-                    className={device.ready ? 'block' : 'block silent'}
+                    className={device.silent ? 'block silent' : 'block'}
                     aria-label={
-                      device.ready ? deviceName(device) : `${deviceName(device)}, not answering`
+                      device.silent ? `${deviceName(device)}, not answering` : deviceName(device)
                     }
                     aria-current={active ? 'true' : undefined}
                     title={deviceName(device)}

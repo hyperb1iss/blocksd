@@ -30,6 +30,8 @@ export function DeviceWorkspace({
   const pending =
     presetPending || Object.values(settings.writes).some(write => write.status === 'pending');
   const answering = connected && device.ready;
+  const silent = !connected || device.silent === true;
+  const reading = answering && settings.list === 'reading';
   const active = view === 'presets' || view === 'program' ? view : 'settings';
   const tab = (id: string, to: string, label: string, count?: number) => (
     <Link to={to} aria-current={active === id ? 'page' : undefined} preventScrollReset>
@@ -52,7 +54,7 @@ export function DeviceWorkspace({
           </div>
         </dl>
       </header>
-      {connected && !device.ready && (
+      {connected && device.silent && (
         <div className="message warning" role="status">
           <strong>not answering</strong>
           <p>
@@ -67,20 +69,25 @@ export function DeviceWorkspace({
           {tab('presets', `${base}/presets`, 'presets', presets.length)}
           {tab('program', `${base}/program`, 'program')}
         </nav>
-        {active === 'settings' && (
+        {(active === 'settings' || (active === 'presets' && settings.list === 'stalled')) && (
           <button
             className="button quiet"
             type="button"
-            disabled={!answering || settings.loading || pending}
+            disabled={!answering || settings.loading || reading || pending}
             onClick={() => void settings.refresh()}
-            aria-label="refresh device settings"
+            aria-label={reading ? 'reading device settings' : 'refresh device settings'}
           >
-            <Icon name="refresh" /> refresh
+            <Icon name="refresh" /> {reading ? 'reading' : 'refresh'}
           </button>
         )}
       </div>
       {active === 'settings' && (
-        <SettingsPanel settings={settings} answering={answering} locked={presetPending} />
+        <SettingsPanel
+          settings={settings}
+          answering={answering}
+          silent={silent}
+          locked={presetPending}
+        />
       )}
       {active === 'presets' && (
         <PresetLibrary
@@ -92,7 +99,7 @@ export function DeviceWorkspace({
           <SavePreset
             serial={device.serial}
             library={library}
-            reading={answering && settings.list !== 'complete'}
+            list={settings.list}
             disabled={
               !answering || !settings.values.length || pending || settings.list !== 'complete'
             }
@@ -101,7 +108,7 @@ export function DeviceWorkspace({
       )}
       {/* Stays mounted so a compile keeps its result while another tab is open. */}
       <div hidden={active !== 'program'}>
-        <ProgramPanel serial={device.serial} />
+        <ProgramPanel serial={device.serial} answering={answering} silent={silent} />
       </div>
     </div>
   );

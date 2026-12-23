@@ -210,9 +210,9 @@ Read the colors on a Block while blocksd's lighting program is running on it.
 
 The `pixels` field uses the same base64 RGB888 layout as the matching write: 675 bytes for a Lightpad, 72 bytes for a LUMI. It is `null` when the lighting program is not running, such as before the first frame, during its startup, or while another program is loaded.
 
-For a Lightpad, these are the colors of the last frame the Block confirmed drawing. LUMI does not confirm individual frames, so its colors are the last ones sent. Colors pass through RGB565, so values can be up to 7 lower than those written.
+For a Lightpad, these are the colors of the last frame the Block confirmed drawing. LUMI does not confirm individual frames, so its colors are the last ones sent. The colors include the `brightness` setting, and pass through RGB565, which can lower a value by up to 7 more.
 
-Like the settings commands, `led_get` accepts `serial` in place of `uid`. JavaScript clients should use it, because a 64-bit `uid` does not survive `JSON.parse`.
+Like the settings commands, `led_get` accepts `serial` in place of `uid`. JavaScript clients should use it, because a 64-bit `uid` does not survive `JSON.parse`. A `serial` that is not connected returns an error; an unknown `uid` returns `null` pixels.
 
 Poll at the rate you want to draw. The daemon does no work for clients that do not ask.
 

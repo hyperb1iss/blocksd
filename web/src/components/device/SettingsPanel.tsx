@@ -6,10 +6,13 @@ import { SettingControl } from './SettingControl';
 export function SettingsPanel({
   settings,
   answering,
+  silent,
   locked,
 }: {
   settings: ReturnType<typeof useDeviceSettings>;
   answering: boolean;
+  /** Not just unready while it connects. */
+  silent: boolean;
   /** A preset is being applied, so single edits wait. */
   locked: boolean;
 }) {
@@ -50,7 +53,7 @@ export function SettingsPanel({
             </section>
           ))}
         </div>
-      ) : !answering ? null : settings.loading || settings.list === 'reading' ? (
+      ) : silent ? null : settings.loading || settings.list === 'reading' ? (
         <div className="empty" role="status">
           <span className="loading" aria-hidden="true">
             <i />

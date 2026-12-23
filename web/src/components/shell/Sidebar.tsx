@@ -42,10 +42,10 @@ export function Sidebar({
               <span className="nav-label">
                 {name}
                 <small>
-                  {device.ready ? (
-                    <Battery device={device} />
-                  ) : (
+                  {device.silent ? (
                     <span className="silent">not answering</span>
+                  ) : (
+                    <Battery device={device} />
                   )}
                   {names.indexOf(name) !== names.lastIndexOf(name) && (
                     <span className="nav-serial">{device.serial.slice(-4)}</span>
