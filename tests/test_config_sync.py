@@ -181,10 +181,15 @@ async def test_config_reset_invalidates_cache_and_precedes_fresh_events(monkeypa
         group.on_config_factory_sync_reset(device.topology_index)
         group.on_config_factory_sync_end(device.topology_index)
         assert queue.get_nowait()["type"] == "config_reset"
+        assert queue.get_nowait() == {
+            "type": "config_complete",
+            "uid": device.uid,
+            "serial": device.serial,
+        }
         assert queue.empty()
         assert manager.get_config(device.uid) == {}
         await server.stop()
-        assert manager.on_config_reset == []
+        assert manager.on_config_reset == manager.on_config_complete == []
         group.on_config_factory_sync_reset(device.topology_index)
         assert queue.empty()
     finally:
