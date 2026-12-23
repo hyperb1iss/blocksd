@@ -1,27 +1,41 @@
 import { defineConfig } from "vitepress";
 
+const description =
+  "An open source daemon that keeps ROLI Blocks alive on Linux, macOS, and Windows.";
+const card = "https://hyperb1iss.github.io/blocksd/brand/repo-card.png";
+
 export default defineConfig({
   title: "blocksd",
-  description: "Linux Daemon for ROLI Blocks Devices",
+  description,
   base: "/blocksd/",
   lastUpdated: true,
 
   head: [
+    [
+      "link",
+      { rel: "icon", type: "image/svg+xml", href: "/blocksd/favicon.svg" },
+    ],
     ["meta", { name: "theme-color", content: "#e135ff" }],
     ["meta", { property: "og:type", content: "website" }],
-    ["meta", { property: "og:title", content: "blocksd Documentation" }],
+    ["meta", { property: "og:title", content: "blocksd" }],
+    ["meta", { property: "og:description", content: description }],
+    ["meta", { property: "og:site_name", content: "blocksd" }],
+    ["meta", { property: "og:image", content: card }],
+    ["meta", { property: "og:image:width", content: "1280" }],
+    ["meta", { property: "og:image:height", content: "640" }],
     [
       "meta",
       {
-        property: "og:description",
-        content: "Linux Daemon for ROLI Blocks Devices",
+        property: "og:image:alt",
+        content: "blocksd logo beside a Lightpad joined to a LUMI Keys Block",
       },
     ],
-    ["meta", { property: "og:site_name", content: "blocksd" }],
-    ["meta", { name: "twitter:card", content: "summary" }],
+    ["meta", { name: "twitter:card", content: "summary_large_image" }],
   ],
 
   themeConfig: {
+    logo: { light: "/brand/mark-light.svg", dark: "/brand/mark.svg" },
+
     nav: [
       { text: "Guide", link: "/guide/" },
       {
@@ -82,6 +96,10 @@ export default defineConfig({
             { text: "Data Flow", link: "/architecture/data-flow" },
             { text: "LittleFoot VM", link: "/architecture/littlefoot" },
           ],
+        },
+        {
+          text: "Project",
+          items: [{ text: "Logo and Colors", link: "/brand" }],
         },
       ],
     },
