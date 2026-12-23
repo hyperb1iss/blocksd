@@ -1,10 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <title>blocksd</title>
-  <rect width="32" height="32" rx="7" fill="#0a0812"/>
-  <g fill="none" stroke="#80ffea" stroke-width="2.5">
-    <rect x="6.25" y="6.25" width="7.5" height="7.5" rx="1.5"/>
-    <rect x="6.25" y="18.25" width="7.5" height="7.5" rx="1.5"/>
-    <rect x="18.25" y="18.25" width="7.5" height="7.5" rx="1.5"/>
-  </g>
-  <rect x="17" y="5" width="10" height="10" rx="2.5" fill="#e135ff"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 3 26 26"><title>blocksd</title><rect x="4" y="3" width="26" height="26" rx="5" fill="#0a0812"/><rect x="7" y="5" width="6" height="22" rx="2" fill="#80ffea"/><rect x="13" y="15" width="1" height="2" rx="0" fill="#80ffea"/><rect x="13" y="23" width="1" height="2" rx="0" fill="#80ffea"/><path fill="#e135ff" fill-rule="evenodd" d="M16 13h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V15a2 2 0 0 1 2-2zm2 4v6h4v-6z"/></svg>

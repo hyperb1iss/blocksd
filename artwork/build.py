@@ -28,6 +28,7 @@ FONT = ROOT / "web/node_modules/@fontsource-variable/inter/files/inter-latin-wgh
 OUT = ROOT / "docs/public/brand"
 DASHBOARD_MARK = ROOT / "web/src/assets/mark.svg"
 FAVICONS = (ROOT / "web/public/favicon.svg", ROOT / "docs/public/favicon.svg")
+TRAY_ICON = ROOT / "src/blocksd/tray/blocksd.svg"
 
 PURPLE, CYAN, WHITE = "#e135ff", "#80ffea", "#f8f8f2"
 VOID, EDGE, OFF = "#0a0812", "#6a5c96", "#221c34"
@@ -57,9 +58,10 @@ def place(body: str, x: float, y: float, scale: float = 1) -> str:
     return f'<g transform="translate({num(x)} {num(y)}) scale({num(scale)})">{body}</g>'
 
 
-def svg(width: float, height: float, body: str) -> str:
+def svg(width: float, height: float, body: str, left: float = 0, top: float = 0) -> str:
+    view = f"{num(left)} {num(top)} {num(width)} {num(height)}"
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {num(width)} {num(height)}">'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view}">'
         f"<title>blocksd</title>{body}</svg>\n"
     )
 
@@ -131,16 +133,25 @@ def rounded(x: float, y: float, w: float, h: float, corners: list[float], fill: 
     )
 
 
-def small_mark(size: float) -> str:
+def small_body() -> str:
     """The mark for 16 to 32 pixels: whole-pixel bars and a solid bowl."""
-    body = (
+    return (
         rect(7, 5, 6, 22, 2, CYAN)
         + rect(13, 15, 1, 2, 0, CYAN)
         + rect(13, 23, 1, 2, 0, CYAN)
         + '<path fill="#e135ff" fill-rule="evenodd" d="M16 13h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2'
         'h-8a2 2 0 0 1-2-2V15a2 2 0 0 1 2-2zm2 4v6h4v-6z"/>'
     )
-    return place(rect(0, 0, 32, 32, 7, VOID) + body, 0, 0, size / 32)
+
+
+def small_mark(size: float) -> str:
+    return place(rect(0, 0, 32, 32, 7, VOID) + small_body(), 0, 0, size / 32)
+
+
+def tray_icon() -> str:
+    """The small mark on a tighter tile, which keeps cyan visible on a light panel."""
+    left, top, size = 4, 3, 26
+    return svg(size, size, rect(left, top, size, size, 5, VOID) + small_body(), left, top)
 
 
 def logo(stem: str, bowl: str) -> str:
@@ -253,6 +264,7 @@ def main() -> None:
     DASHBOARD_MARK.write_text(masters["mark"])
     for path in FAVICONS:
         path.write_text(svg(32, 32, small_mark(32)))
+    TRAY_ICON.write_text(tray_icon())
     exports = {
         "repo-card": (1280, "repo-card.png"),
         "icon": (512, "icon.png"),
