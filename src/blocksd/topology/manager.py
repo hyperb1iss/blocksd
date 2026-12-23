@@ -44,6 +44,7 @@ class TopologyManager:
         self.on_button_event: list[Callable[[ButtonEvent], None]] = []
         self.on_config_changed: list[Callable[[int, ConfigValue], None]] = []
         self.on_config_reset: list[Callable[[int], None]] = []
+        self.on_config_complete: list[Callable[[int], None]] = []
 
     async def run(self) -> None:
         """Main scan loop — runs until cancelled."""
@@ -94,6 +95,10 @@ class TopologyManager:
             if cfg:
                 return cfg
         return {}
+
+    def config_complete(self, uid: int) -> bool:
+        """Whether a device has reported its whole active settings list."""
+        return any(entry.group.config_complete(uid) for entry in self._groups.values())
 
     def set_config(self, uid: int, item: int, value: int) -> bool:
         """Set a config value on a device."""
@@ -158,6 +163,7 @@ class TopologyManager:
         group.on_button_event = self.on_button_event
         group.on_config_changed = self.on_config_changed
         group.on_config_reset = self.on_config_reset
+        group.on_config_complete = self.on_config_complete
 
         task = asyncio.create_task(group.run(), name=f"group:{pair.name}")
         self._running_tasks.add(task)

@@ -339,11 +339,15 @@ Browser clients should target configuration requests with `serial` instead of a 
 { "type": "config_get", "serial": "LKB1234567890AB", "id": "settings" }
 ```
 
-The `config_values` response includes `serial`, `values`, and `schema`. Each value includes `item`, `value`, `min`, `max`, and `writable`. Schema entries describe `item`, `key`, `label`, `group`, `kind`, and verified `options` where available. Unknown settings retain a numeric label. Do not enable writes without a device-reported range.
+The `config_values` response includes `serial`, `values`, `schema`, and `complete`. Each value includes `item`, `value`, `min`, `max`, and `writable`. Schema entries describe `item`, `key`, `label`, `group`, `kind`, and verified `options` where available. Unknown settings retain a numeric label. Do not enable writes without a device-reported range.
 
 Set `refresh: true` on `config_get` to request a factory-settings sync from the connected hardware. Subscribe to `config` first: the response contains the current cache, and subsequent `config_changed` events deliver fresh settings. Without `refresh`, the command only reads cached values. The daemon also requests factory settings when a device enters API mode.
 
 A `config_reset` event (`uid`, `serial`) invalidates the device's previous settings list when a new sync starts or its program changes. Clear cached values, metadata, and pending writes for that device; subsequent `config_changed` events rebuild the list. A device may report an empty list.
+
+Settings arrive over most of a second, so a list can be partial while it is read. `complete` is `true` once the device has reported its whole active list, from its start marker to its end marker. A `config_complete` event (`uid`, `serial`) announces that moment, and `config_reset` marks the list incomplete again. A complete list can be empty: a device reports no settings while some programs run, including the lighting renderers.
+
+The device decides when a list ends, and the end marker carries no count to check against. If the marker never arrives, `complete` stays `false`: reported settings remain readable and writable, but presets cannot be saved. Send `config_get` with `refresh: true` to request the list again.
 
 A `config_ack` reports `status: "pending"` when dispatch succeeds and `status: "error"` otherwise. Subscribe to `config` before writing and wait for a matching `config_changed` event to establish readback. Config events also include serial, range, and writable state. Acknowledgement is not a guarantee of device-side persistence.
 
@@ -361,7 +365,7 @@ The daemon owns a preset store shared by Unix and WebSocket clients. Include an 
 | `preset_import` | `preset`                                  | `preset_saved`, with a new `preset`                               |
 | `preset_delete` | `preset_id`                               | `preset_deleted`                                                  |
 
-A preset contains `id`, `name`, `serial`, `block_type`, `values` (an array of `{item, value}`), and `auto_restore`. Save captures writable device-reported values and returns excluded setting IDs in `skipped_items`. Apply requires the matching serial and family, validates all ranges before sending, and relies on config events for confirmation. Partial send failures return an error describing the settings already sent. Import validates the complete payload, generates a new ID, and disables auto-restore.
+A preset contains `id`, `name`, `serial`, `block_type`, `values` (an array of `{item, value}`), and `auto_restore`. Save captures writable device-reported values and returns excluded setting IDs in `skipped_items`. It returns an error, and stores nothing, until the device's settings list is `complete`. Apply requires the matching serial and family, validates all ranges before sending, and relies on config events for confirmation. Partial send failures return an error describing the settings already sent. Import validates the complete payload, generates a new ID, and disables auto-restore.
 
 Browser WebSocket upgrades reject cross-origin requests. Native clients may omit Origin. Keep the default loopback binding unless access is controlled separately; origin validation does not authenticate network clients.
 
@@ -437,6 +441,14 @@ Action is one of: `press`, `release`. `button_id` is the protocol button index. 
 
 ```json
 { "type": "config_changed", "uid": 42, "item": 10, "value": 50 }
+```
+
+```json
+{ "type": "config_reset", "uid": 42, "serial": "LKB1234567890AB" }
+```
+
+```json
+{ "type": "config_complete", "uid": 42, "serial": "LKB1234567890AB" }
 ```
 
 ### Backpressure

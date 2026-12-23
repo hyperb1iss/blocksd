@@ -113,6 +113,7 @@ class DeviceGroup:
         self._custom_programs: dict[int, ProgramUpload] = {}
         self._compiling: dict[int, tuple[str, RemoteHeap]] = {}
         self._config: dict[int, dict[int, ConfigValue]] = {}  # uid → {item → ConfigValue}
+        self._config_complete: dict[int, bool] = {}  # uid → list ended; absent until one starts
 
         # Timing
         self._last_topology_request = 0.0
@@ -129,6 +130,7 @@ class DeviceGroup:
         self.on_button_event: list[Callable[[ButtonEvent], None]] = []
         self.on_config_changed: list[Callable[[int, ConfigValue], None]] = []
         self.on_config_reset: list[Callable[[int], None]] = []
+        self.on_config_complete: list[Callable[[int], None]] = []
 
     async def run(self) -> None:
         """Main lifecycle loop — runs until connection closes or failure."""
@@ -411,6 +413,7 @@ class DeviceGroup:
 
     def _clear_program_settings(self, uid: int) -> None:
         self._config.pop(uid, None)
+        self._config_complete.pop(uid, None)
         for cb in self.on_config_reset:
             cb(uid)
 
@@ -504,6 +507,17 @@ class DeviceGroup:
         """Get all known config values for a device."""
         return dict(self._config.get(uid, {}))
 
+    def config_complete(self, uid: int) -> bool:
+        """Whether the known settings are the device's whole active list.
+
+        The device brackets each list with factorySyncReset and factorySyncEnd,
+        and sends one unprompted when its program changes. Neither carries a
+        count, so only a list seen from start to end is known to be whole. A
+        device that never sends the end is never complete: silence cannot be
+        told apart from a lost message.
+        """
+        return self._config_complete.get(uid, False)
+
     def set_config(self, uid: int, item: int, value: int) -> bool:
         """Send a config set command to a device."""
         dev = self._devices.get(uid)
@@ -562,6 +576,7 @@ class DeviceGroup:
         self._custom_programs.pop(uid, None)
         self._compiling.pop(uid, None)
         self._config.pop(uid, None)
+        self._config_complete.pop(uid, None)
         # NOTE: _end_api_sent is intentionally NOT cleared here.
         # If the device reappears (e.g. transient DNA glitch), we skip
         # endAPIMode since the device is likely still in API mode.
@@ -764,13 +779,17 @@ class DeviceGroup:
 
     def on_config_factory_sync_end(self, device_index: int) -> None:
         uid = self._uid_from_index(device_index)
-        if uid:
+        if uid in self._config_complete:
+            self._config_complete[uid] = True
+            for cb in self.on_config_complete:
+                cb(uid)
             log.debug("Factory sync complete for device %d", uid)
 
     def on_config_factory_sync_reset(self, device_index: int) -> None:
         uid = self._uid_from_index(device_index)
         if uid:
             self._config.pop(uid, None)
+            self._config_complete[uid] = False
             for cb in self.on_config_reset:
                 cb(uid)
             log.debug("Factory sync reset for device %d", uid)

@@ -165,6 +165,11 @@ class PresetService:
 
     def save(self, uid: int, name: str, *, auto_restore: bool = False) -> Preset:
         device = self._device(uid)
+        if not self.manager.config_complete(uid):
+            raise ValueError(
+                "The device has not finished reporting its settings. "
+                "Wait for the list to complete, or refresh the settings, then save again."
+            )
         values = self.manager.get_config(uid)
         observed = []
         skipped = []

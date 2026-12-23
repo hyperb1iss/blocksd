@@ -134,6 +134,10 @@ class EventBroadcaster:
         """Invalidate settings when a device starts a new active configuration list."""
         self._broadcast("config", {"type": "config_reset", "uid": uid, "serial": serial})
 
+    def broadcast_config_complete(self, uid: int, *, serial: str | None = None) -> None:
+        """Announce that a device has reported its whole active configuration list."""
+        self._broadcast("config", {"type": "config_complete", "uid": uid, "serial": serial})
+
     def _broadcast(self, category: str, msg: dict[str, Any]) -> None:
         """Send message to all subscribers of the given category.
 

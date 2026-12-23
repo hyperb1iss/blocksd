@@ -293,6 +293,7 @@ class ApiCommands:
             "serial": device.serial if device else None,
             "values": [config_value_dict(cv) for cv in values.values()],
             "schema": setting_schema(list(values)),
+            "complete": self._manager.config_complete(uid),
         }
         if msg_id:
             resp["id"] = msg_id
