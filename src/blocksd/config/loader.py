@@ -36,8 +36,11 @@ def load_config(path: Path | None = None) -> DaemonConfig:
 def _parse_config(path: Path) -> DaemonConfig:
     """Parse a TOML config file into DaemonConfig."""
     log.info("Loading config from %s", path)
-    with path.open("rb") as f:
-        data = tomllib.load(f)
+    try:
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except ValueError as error:
+        raise ValueError(f"Cannot read {path}: {error}") from error
     try:
         return DaemonConfig(**data.get("daemon", data))
     except ValidationError as error:

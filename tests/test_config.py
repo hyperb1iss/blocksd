@@ -54,3 +54,14 @@ def test_files_with_the_removed_timeout_still_load(tmp_path):
     config = load_config(path)
     assert config.scan_interval == 2.0
     assert not hasattr(config, "api_ping_timeout")
+
+
+@pytest.mark.parametrize("body", ["scan_interval = ", "scan_interval = 99.0"])
+def test_device_commands_name_an_unusable_config_file(tmp_path, monkeypatch, body):
+    path = write(tmp_path, body)
+    monkeypatch.setattr("blocksd.config.loader.config_paths", lambda: [path])
+    result = CliRunner().invoke(app, ["--socket", str(tmp_path / "none.sock"), "status"])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert result.output.startswith("Error: ")
+    assert str(path) in result.output
