@@ -179,6 +179,8 @@ blocksd config set 10 50               # write velocity sensitivity
 
 ### Web Dashboard
 
+![The blocksd dashboard with a Lightpad joined to a LUMI Keys Block](docs/public/dashboard.png)
+
 Run `blocksd ui` to open the existing daemon's dashboard. Start the service or `blocksd run` first; opening the UI does not create another hardware session.
 
 ```bash
