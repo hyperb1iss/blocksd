@@ -1,6 +1,8 @@
 import { useId, useRef, useState } from 'react';
 import type { PresetLibrary as Library } from '../../hooks/usePresets';
-import type { Device } from '../../lib/types';
+import { blockTypeOf, deviceName, lowerFirst } from '../../lib/format';
+import type { Device, Preset } from '../../lib/types';
+import { BlockGlyph, Icon } from '../Icon';
 
 export function SavePreset({
   serial,
@@ -12,7 +14,6 @@ export function SavePreset({
   library: Library;
 }) {
   const [name, setName] = useState('');
-  const id = useId();
   return (
     <form
       className="save-preset"
@@ -21,61 +22,58 @@ export function SavePreset({
         if (name.trim() && (await library.save(serial, name.trim()))) setName('');
       }}
     >
-      <div>
-        <label htmlFor={id}>preset name</label>
-        <p>save the settings your device has reported.</p>
-      </div>
-      <div className="save-preset-fields">
-        <input
-          id={id}
-          placeholder="preset name"
-          value={name}
-          maxLength={80}
-          onChange={event => setName(event.target.value)}
-          disabled={disabled || library.busy}
-        />
-        <button
-          type="submit"
-          className="button primary"
-          disabled={disabled || library.busy || !name.trim()}
-        >
-          save preset <span aria-hidden="true">↗</span>
-        </button>
-      </div>
+      <input
+        aria-label="preset name"
+        placeholder="preset name"
+        value={name}
+        maxLength={80}
+        onChange={event => setName(event.target.value)}
+        disabled={disabled || library.busy}
+      />
+      <button
+        type="submit"
+        className="button primary"
+        disabled={disabled || library.busy || !name.trim()}
+      >
+        save current settings
+      </button>
     </form>
   );
 }
+
 export function PresetLibrary({
   library,
   devices,
   connected,
   serial,
+  children,
 }: {
   library: Library;
   devices: Device[];
   connected: boolean;
+  /** Limit the list to one block. */
   serial?: string;
+  children?: React.ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
   const presets = library.presets.filter(preset => !serial || preset.serial === serial);
   return (
-    <section className="preset-library" aria-label="saved presets">
-      <div className="section-heading">
-        <h2>{serial ? 'presets for this device' : 'saved presets'}</h2>
+    <section aria-label="saved presets">
+      <div className="preset-bar">
+        {serial ? children : <h1>presets</h1>}
         <button
           type="button"
-          className="button secondary"
+          className="button"
           disabled={!connected || library.busy}
           onClick={() => input.current?.click()}
         >
-          import preset <span aria-hidden="true">↓</span>
+          <Icon name="import" /> import
         </button>
         <input
           ref={input}
           type="file"
           accept=".json,application/json"
-          className="sr-only"
+          hidden
           aria-label="import preset file"
           onChange={event => {
             const file = event.target.files?.[0];
@@ -86,123 +84,149 @@ export function PresetLibrary({
       </div>
       {library.error && (
         <p className="message error" role="alert">
-          {library.error}
+          {lowerFirst(library.error)}
         </p>
       )}
       {library.notice && (
-        <p className="message success" role="status">
+        <p className="message" role="status">
           {library.notice}
         </p>
       )}
-      {presets.length === 0 ? (
-        <div className="empty-presets">
-          <span className="preset-glyph" aria-hidden="true">
-            ▤
-          </span>
-          <h3>no saved presets</h3>
-          <p>save the current device settings or import a preset file.</p>
-        </div>
+      {presets.length ? (
+        <ul className="presets">
+          {presets.map(preset => (
+            <PresetRow
+              key={preset.id}
+              preset={preset}
+              library={library}
+              device={devices.find(item => item.serial === preset.serial)}
+              connected={connected}
+              showDevice={!serial}
+            />
+          ))}
+        </ul>
       ) : (
-        <div className="preset-grid">
-          {presets.map(preset => {
-            const device = devices.find(item => item.serial === preset.serial);
-            const application = library.applications[preset.id];
-            const serialPending = library.presets.some(
-              item =>
-                item.serial === preset.serial &&
-                library.applications[item.id]?.status === 'pending',
-            );
-            return (
-              <article className="preset-card" key={preset.id}>
-                <div className="preset-card-top">
-                  <span className="preset-glyph" aria-hidden="true">
-                    ▤
-                  </span>
-                  {preset.auto_restore && (
-                    <span className="badge purple">restores on USB reconnect</span>
-                  )}
-                </div>
-                <h3>{preset.name}</h3>
-                <p className="preset-device">{device?.name || preset.block_type}</p>
-                <p className="serial">{preset.serial}</p>
-                <div className="preset-meta">
-                  <span>{preset.values.length} settings</span>
-                  <span className={device && connected ? 'text-cyan' : 'text-muted'}>
-                    {device && connected ? 'device connected' : 'device offline'}
-                  </span>
-                </div>
-                <div className="preset-actions">
-                  <button
-                    className="button primary"
-                    type="button"
-                    disabled={!connected || !device || library.busy || serialPending}
-                    onClick={() => void library.apply(preset)}
-                  >
-                    apply preset <span aria-hidden="true">↗</span>
-                  </button>
-                  <button
-                    className="button secondary"
-                    type="button"
-                    disabled={!connected || library.busy}
-                    onClick={() => void library.exportPreset(preset)}
-                  >
-                    export
-                  </button>
-                </div>
-                {application && (
-                  <p className={`write-state ${application.status}`} role="status">
-                    {application.message}
-                  </p>
-                )}
-                <label className="restore-setting">
-                  <span>
-                    restore automatically
-                    <span className="restore-caption">
-                      on USB reconnect or daemon restart. brief device dropouts keep your current
-                      settings.
-                    </span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={preset.auto_restore}
-                    disabled={!connected || library.busy}
-                    onChange={() => void library.updateDefault(preset)}
-                  />
-                  <span className="toggle-visual" aria-hidden="true" />
-                </label>
-                <div className="preset-delete">
-                  {deleting === preset.id ? (
-                    <>
-                      <span>delete “{preset.name}”?</span>
-                      <button
-                        type="button"
-                        disabled={library.busy}
-                        onClick={() => {
-                          void library.remove(preset);
-                          setDeleting(null);
-                        }}
-                      >
-                        delete
-                      </button>
-                      <button type="button" onClick={() => setDeleting(null)}>
-                        cancel
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!connected || library.busy}
-                      onClick={() => setDeleting(preset.id)}
-                    >
-                      delete preset
-                    </button>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+        <div className="empty">
+          <h2>no presets yet</h2>
+          <p>
+            {serial
+              ? 'name one above to save the settings this block has now.'
+              : 'save one from a block, or import a preset file.'}
+          </p>
         </div>
       )}
     </section>
+  );
+}
+
+function PresetRow({
+  preset,
+  library,
+  device,
+  connected,
+  showDevice,
+}: {
+  preset: Preset;
+  library: Library;
+  device?: Device;
+  connected: boolean;
+  showDevice: boolean;
+}) {
+  const noteId = useId();
+  const [deleting, setDeleting] = useState(false);
+  const application = library.applications[preset.id];
+  const applying = library.presets.some(
+    item => item.serial === preset.serial && library.applications[item.id]?.status === 'pending',
+  );
+  const online = connected && device !== undefined;
+  const locked = !connected || library.busy;
+  const count = `${preset.values.length} setting${preset.values.length === 1 ? '' : 's'}`;
+  return (
+    <li className={online ? 'preset' : 'preset offline'}>
+      {showDevice && <BlockGlyph blockType={blockTypeOf(preset.block_type)} />}
+      <div className="preset-label">
+        <h2>{preset.name}</h2>
+        <p>
+          {showDevice && <span>{device ? deviceName(device) : preset.block_type}</span>}
+          {showDevice && !device && (
+            <>
+              <code>{preset.serial}</code>
+              <span>not connected</span>
+            </>
+          )}
+          {!application && <span>{count}</span>}
+          {application && (
+            <span className={`write-status ${application.status}`} role="status">
+              {application.message}
+            </span>
+          )}
+        </p>
+      </div>
+      {deleting ? (
+        <div className="preset-actions">
+          <span>delete this preset?</span>
+          <button type="button" className="button" onClick={() => setDeleting(false)}>
+            keep
+          </button>
+          <button
+            type="button"
+            className="button danger"
+            disabled={library.busy}
+            onClick={() => {
+              setDeleting(false);
+              void library.remove(preset);
+            }}
+          >
+            delete
+          </button>
+        </div>
+      ) : (
+        <div className="preset-actions">
+          <label
+            className="restore"
+            title="applies once each time the block connects over USB or the daemon starts"
+          >
+            <span id={noteId}>apply on connect</span>
+            <button
+              type="button"
+              role="switch"
+              className="switch"
+              aria-checked={preset.auto_restore}
+              aria-labelledby={noteId}
+              disabled={locked}
+              onClick={() => void library.updateDefault(preset)}
+            />
+          </label>
+          <button
+            className="button icon-only"
+            type="button"
+            disabled={locked}
+            aria-label={`export ${preset.name}`}
+            title="export"
+            onClick={() => void library.exportPreset(preset)}
+          >
+            <Icon name="export" />
+          </button>
+          <button
+            className="button icon-only"
+            type="button"
+            disabled={locked}
+            aria-label={`delete ${preset.name}`}
+            title="delete"
+            onClick={() => setDeleting(true)}
+          >
+            <Icon name="trash" />
+          </button>
+          <button
+            className="button primary"
+            type="button"
+            disabled={!online || library.busy || applying}
+            onClick={() => void library.apply(preset)}
+          >
+            {application?.status === 'pending' ? 'applying' : 'apply'}
+          </button>
+        </div>
+      )}
+    </li>
   );
 }

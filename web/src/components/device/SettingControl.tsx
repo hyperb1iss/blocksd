@@ -1,113 +1,207 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { WriteState } from '../../hooks/useDeviceSettings';
+import { lowerFirst } from '../../lib/format';
 import type { ConfigMetadata, ConfigValue } from '../../lib/types';
+import { Icon } from '../Icon';
 
-export function SettingControl({
-  value,
-  metadata,
-  write,
-  onChange,
-  disabled,
-}: {
+/** Wider ranges, such as packed colors, are typed instead of dragged. */
+const MAX_SLIDER_RANGE = 512;
+const MAX_SEGMENT_CHARACTERS = 20;
+const SHARPS = [1, 3, 6, 8, 10];
+
+interface Props {
   value: ConfigValue;
   metadata?: ConfigMetadata;
   write?: WriteState;
   onChange: (item: number, value: number) => void;
   disabled: boolean;
-}) {
+}
+
+export function SettingControl({ value, metadata, write, onChange, disabled }: Props) {
   const id = useId();
-  const [draft, setDraft] = useState(String(value.value));
-  useEffect(() => {
-    setDraft(String(value.value));
-  }, [value.value]);
-  const pending = write?.status === 'pending';
+  const label = lowerFirst(metadata?.label ?? `setting ${value.item}`);
   const readonly = value.writable === false || value.min === value.max;
-  const number = Number(draft);
-  const valid =
-    draft.trim() !== '' && Number.isInteger(number) && number >= value.min && number <= value.max;
-  const label = metadata?.label ?? `setting ${value.item}`;
+  const shown = write?.status === 'pending' ? write.value : value.value;
+  const options = metadata?.kind === 'options' ? (metadata.options ?? []) : [];
+  const toggle =
+    metadata?.kind === 'toggle' &&
+    (value.value === 0 || value.value === 1) &&
+    value.min <= 0 &&
+    value.max >= 1;
+  const change = (next: number) => {
+    if (next !== shown) onChange(value.item, next);
+  };
+  const shared = { id, label, value: shown, disabled, onChange: change };
   return (
-    <div className={`setting-row ${write?.status === 'error' ? 'setting-error' : ''}`}>
-      <div className="setting-description">
-        <label htmlFor={id}>{label}</label>
-        {metadata?.description && <p id={`${id}-description`}>{metadata.description}</p>}
-        <span className={`write-state ${write?.status ?? ''}`} aria-live="polite">
-          {pending
-            ? 'waiting for device readback'
-            : write?.status === 'confirmed'
-              ? 'confirmed by device'
-              : write?.status === 'error'
-                ? write.message
-                : readonly
-                  ? 'reported by device'
-                  : `${value.min} to ${value.max}`}
-        </span>
+    <div className={`setting ${write?.status ?? ''}`}>
+      <div className="setting-label">
+        <span id={`${id}-label`}>{label}</span>
+        {metadata?.description && <small>{lowerFirst(metadata.description)}</small>}
+        <WriteStatus write={write} />
       </div>
       {readonly ? (
-        <output id={id} className="readonly-value">
+        <output aria-labelledby={`${id}-label`} title="reported by the block, read only">
           {value.value}
         </output>
-      ) : metadata?.kind === 'toggle' &&
-        [0, 1].includes(value.value) &&
-        value.min <= 0 &&
-        value.max >= 1 ? (
+      ) : toggle ? (
         <button
-          id={id}
           type="button"
           role="switch"
-          aria-checked={value.value === 1}
-          aria-label={label}
-          className="toggle"
-          disabled={disabled || pending}
-          onClick={() => onChange(value.item, value.value === 1 ? 0 : 1)}
-        >
-          <span />
-        </button>
-      ) : metadata?.kind === 'options' && metadata.options ? (
-        <select
-          id={id}
-          value={value.value}
-          disabled={disabled || pending}
-          onChange={event => onChange(value.item, Number(event.target.value))}
-        >
-          {!metadata.options.some(option => option.value === value.value) && (
-            <option value={value.value}>device value {value.value}</option>
-          )}
-          {metadata.options.map(option => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          aria-checked={shown === 1}
+          aria-labelledby={`${id}-label`}
+          className="switch"
+          disabled={disabled}
+          onClick={() => change(shown === 1 ? 0 : 1)}
+        />
+      ) : options.length ? (
+        <Choice {...shared} options={options} notes={metadata?.key === 'key'} />
       ) : (
-        <form
-          className="number-control"
-          onSubmit={event => {
-            event.preventDefault();
-            if (valid) onChange(value.item, number);
-          }}
+        <Amount {...shared} min={value.min} max={value.max} />
+      )}
+    </div>
+  );
+}
+
+function WriteStatus({ write }: { write?: WriteState }) {
+  return (
+    <span className="write-status" aria-live="polite">
+      {write?.status === 'pending' && 'waiting for the block'}
+      {write?.status === 'confirmed' && (
+        <>
+          <Icon name="check" /> confirmed
+        </>
+      )}
+      {write?.status === 'error' && lowerFirst(write.message ?? 'could not change this setting.')}
+    </span>
+  );
+}
+
+interface ControlProps {
+  id: string;
+  label: string;
+  value: number;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}
+
+function Choice({
+  id,
+  label,
+  value,
+  disabled,
+  onChange,
+  options,
+  notes,
+}: ControlProps & { options: { value: number; label: string }[]; notes: boolean }) {
+  const known = options.some(option => option.value === value);
+  const keyboard = notes && options.length === 12;
+  const characters = options.reduce((total, option) => total + option.label.length, 0);
+  if (!known || (!keyboard && characters > MAX_SEGMENT_CHARACTERS))
+    return (
+      <select
+        aria-labelledby={`${id}-label`}
+        value={value}
+        disabled={disabled}
+        onChange={event => onChange(Number(event.target.value))}
+      >
+        {!known && <option value={value}>block value {value}</option>}
+        {options.map(option => (
+          <option key={option.value} value={option.value}>
+            {lowerFirst(option.label)}
+          </option>
+        ))}
+      </select>
+    );
+  return (
+    <fieldset className={keyboard ? 'octave' : 'segments'} aria-label={label} disabled={disabled}>
+      {options.map(option => (
+        <label
+          key={option.value}
+          className={keyboard && SHARPS.includes(option.value) ? 'sharp' : undefined}
         >
           <input
-            id={id}
-            type="number"
-            min={value.min}
-            max={value.max}
-            step={1}
-            value={draft}
-            disabled={disabled || pending}
-            aria-describedby={metadata?.description ? `${id}-description` : undefined}
-            onChange={event => setDraft(event.target.value)}
+            type="radio"
+            name={id}
+            checked={option.value === value}
+            onChange={() => onChange(option.value)}
           />
-          <button
-            type="submit"
-            className="apply-setting"
-            aria-label={`apply ${label}`}
-            disabled={disabled || pending || !valid || number === value.value}
-          >
-            {pending ? '…' : 'set'}
-          </button>
-        </form>
+          <span>{lowerFirst(option.label)}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function Amount({
+  id,
+  label,
+  value,
+  disabled,
+  onChange,
+  min,
+  max,
+}: ControlProps & { min: number; max: number }) {
+  // Only set while a finger or a caret is in the control. Otherwise the block's value shows.
+  const [draft, setDraft] = useState<string | null>(null);
+  const slider = useRef<HTMLInputElement>(null);
+  const text = draft ?? String(value);
+  const number = Number(text);
+  const valid = /^-?\d+$/.test(text.trim()) && number >= min && number <= max;
+  const commit = (next: number) => {
+    setDraft(null);
+    onChange(next);
+  };
+  const latest = useRef(commit);
+  latest.current = commit;
+  const sliding = max - min <= MAX_SLIDER_RANGE;
+  // React's onChange fires on every step of a drag. The DOM change event fires once it settles.
+  useEffect(() => {
+    const element = slider.current;
+    if (!element || !sliding) return;
+    const settle = () => latest.current(Number(element.value));
+    element.addEventListener('change', settle);
+    return () => element.removeEventListener('change', settle);
+  }, [sliding]);
+  const position = (point: number) => `${((point - min) / (max - min)) * 100}%`;
+  const at = valid ? number : value;
+  const origin = Math.max(min, Math.min(max, 0));
+  return (
+    <div className="amount">
+      {sliding && (
+        <input
+          ref={slider}
+          type="range"
+          aria-labelledby={`${id}-label`}
+          min={min}
+          max={max}
+          step={1}
+          value={at}
+          disabled={disabled}
+          onChange={event => setDraft(event.target.value)}
+          style={
+            {
+              '--from': position(Math.min(origin, at)),
+              '--to': position(Math.max(origin, at)),
+            } as React.CSSProperties
+          }
+        />
       )}
+      <input
+        type="text"
+        inputMode="numeric"
+        aria-label={`${label}, exact value`}
+        aria-invalid={!valid}
+        title={`${min} to ${max}`}
+        value={text}
+        disabled={disabled}
+        onChange={event => setDraft(event.target.value)}
+        onFocus={event => event.target.select()}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && valid) commit(number);
+          if (event.key === 'Escape') setDraft(null);
+        }}
+        onBlur={() => (valid ? commit(number) : setDraft(null))}
+      />
     </div>
   );
 }

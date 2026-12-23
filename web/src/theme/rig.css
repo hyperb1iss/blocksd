@@ -1,0 +1,118 @@
+.stage {
+  display: grid;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: 160px;
+  padding: 40px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--color-line);
+  background:
+    radial-gradient(circle, #2a2440 1px, transparent 1.5px) center / 24px 24px var(--color-void);
+}
+.rigs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+.rig {
+  position: relative;
+  flex-shrink: 0;
+}
+.block {
+  position: absolute;
+  padding: calc(var(--unit) * 0.035);
+  border-radius: calc(var(--unit) * 0.14);
+}
+.block canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: calc(var(--unit) * 0.11);
+  background: var(--color-void);
+  box-shadow: 0 0 0 1.5px var(--color-edge);
+  transition: box-shadow var(--motion);
+}
+.block:hover canvas {
+  box-shadow: 0 0 0 1.5px var(--color-cyan);
+}
+.block[aria-current] canvas {
+  box-shadow: 0 0 0 2px var(--color-cyan);
+}
+/* Two contacts bridging the seam at each DNA port that is joined. */
+.pin {
+  position: absolute;
+  width: calc(var(--unit) * 0.12);
+  height: calc(var(--unit) * 0.22);
+  translate: -50% -50%;
+  border-block: calc(var(--unit) * 0.05) solid var(--color-cyan);
+  pointer-events: none;
+}
+.pin.vertical {
+  rotate: 90deg;
+}
+.searching {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  padding: 40px 24px 80px;
+  background:
+    radial-gradient(circle, #2a2440 1px, transparent 1.5px) center / 24px 24px var(--color-void);
+  text-align: center;
+  /* A page load connects within a few frames, so wait before saying otherwise. */
+  animation: appear 0.25s 0.4s backwards;
+}
+.searching.compact {
+  gap: 24px;
+  background: none;
+}
+.searching p {
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 16px;
+}
+.search-pad {
+  display: grid;
+  grid-template-columns: repeat(15, 1fr);
+  gap: 5px;
+  width: 260px;
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--color-void);
+  box-shadow: 0 0 0 1.5px var(--color-edge);
+}
+.search-pad i {
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: #221c34;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .search-pad i {
+    animation: search 1.8s linear calc(var(--ring) * 0.13s - 1.8s) infinite;
+  }
+}
+@keyframes search {
+  0% {
+    background: var(--color-cyan);
+  }
+  5% {
+    background: var(--color-purple);
+  }
+  60%,
+  100% {
+    background: #221c34;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@media (max-width: 760px) {
+  .stage {
+    padding: 28px 16px;
+  }
+}

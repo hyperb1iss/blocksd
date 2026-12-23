@@ -1,17 +1,31 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useDeviceProgram } from '../../hooks/useDeviceProgram';
+import { lowerFirst } from '../../lib/format';
 import { programFilesError } from '../../lib/program';
 import type { DeviceProgram } from '../../lib/types';
+import { Icon } from '../Icon';
 
 const stateLabels: Record<DeviceProgram['state'], string> = {
-  idle: 'device program',
+  idle: 'built in',
   compiling: 'compiling',
   uploading: 'uploading',
-  waiting: 'waiting for device',
-  ready: 'renderer ready',
-  uploaded: 'upload acknowledged',
-  unresponsive: 'device has not answered',
+  waiting: 'waiting for the block',
+  ready: 'running',
+  uploaded: 'uploaded',
+  unresponsive: 'not answering',
 };
+
+function describe(connected: boolean, program: DeviceProgram | null): string {
+  if (!connected) return 'reconnect to read the current program.';
+  if (!program) return 'reading the current program.';
+  if (program.state === 'uploaded' && program.owner === 'custom')
+    return 'the block has the whole program. blocksd cannot tell whether it is running.';
+  if (program.state === 'unresponsive')
+    return program.owner === 'custom'
+      ? 'the block has not acknowledged the complete upload. check its connection.'
+      : 'the lighting program has not answered. check the connection.';
+  return lowerFirst(program.message);
+}
 
 export function ProgramPanel({ serial }: { serial: string }) {
   const { program, statusError, loadError, busy, load, restore, connected } =
@@ -19,126 +33,122 @@ export function ProgramPanel({ serial }: { serial: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [includes, setIncludes] = useState<File[]>([]);
   const fileError = programFilesError(file, includes);
-  const inputId = useId();
-  const includesId = useId();
-  const headingId = useId();
-  const noteId = useId();
   const loading = busy !== null || program?.state === 'compiling' || program?.state === 'uploading';
   const disabled = !connected || loading;
-
+  const replaced = program !== null && program.owner !== 'device';
+  const state = busy ?? program?.state;
+  const problem = fileError || loadError;
   return (
-    <section className="program-panel" aria-labelledby={headingId}>
-      <div className="section-heading">
-        <h2 id={headingId}>device program</h2>
-        <span className={`program-state ${program?.state ?? 'idle'}`} role="status">
-          {!connected
-            ? 'disconnected'
-            : busy
-              ? busy
-              : program
-                ? stateLabels[program.state]
-                : 'reading status'}
-        </span>
-      </div>
-      <div className="program-current" aria-live="polite">
-        {program?.name && <h3>{program.name}</h3>}
-        <p>
-          {!connected
-            ? 'reconnect to read the current program.'
-            : program?.state === 'uploaded' && program.owner === 'custom'
-              ? 'upload acknowledged; execution is not verified.'
-              : program?.state === 'unresponsive'
-                ? program.owner === 'custom'
-                  ? 'the device has not acknowledged the complete upload. check the device connection and open transfer details below.'
-                  : 'the lighting program has not answered. check the device connection and open transfer details below.'
-                : (program?.message ?? 'reading the current program from blocksd.')}
-        </p>
-      </div>
-      {statusError && (
-        <p className="message error" role="alert">
-          {statusError}
-        </p>
-      )}
+    <div className="program">
+      <section aria-label="current program">
+        <div className="program-title">
+          <h2>{program?.name ?? 'device program'}</h2>
+          {state && connected && (
+            <span className={`state ${state}`} role="status">
+              {busy ?? (program && stateLabels[program.state])}
+            </span>
+          )}
+        </div>
+        {statusError ? (
+          <p className="message error" role="alert">
+            {lowerFirst(statusError)}
+          </p>
+        ) : (
+          <p aria-live="polite">{describe(connected, program)}</p>
+        )}
+        {replaced && (
+          <>
+            <dl>
+              <div>
+                <dt>code</dt>
+                <dd>{program.code_size} bytes</dd>
+              </div>
+              <div>
+                <dt>memory</dt>
+                <dd>{program.heap_size} bytes</dd>
+              </div>
+            </dl>
+            <button
+              type="button"
+              className="button"
+              disabled={!connected || busy !== null || program.state === 'compiling'}
+              onClick={() => void restore()}
+            >
+              {busy === 'restoring' ? 'restoring' : 'restore saved program'}
+            </button>
+            <p>restoring goes back to the program saved on the block. settings stay as they are.</p>
+          </>
+        )}
+      </section>
       <form
-        className="program-load"
+        aria-label="load a program"
         onSubmit={event => {
           event.preventDefault();
           if (file && !disabled && !fileError) void load(file, includes);
         }}
       >
-        <label htmlFor={inputId}>LittleFoot file</label>
-        <div className="program-file-row">
-          <input
-            id={inputId}
-            type="file"
-            accept=".littlefoot"
-            disabled={disabled}
-            aria-describedby={noteId}
-            onChange={event => setFile(event.target.files?.[0] ?? null)}
-          />
-          <button
-            type="submit"
-            className="button primary"
-            disabled={disabled || !file || Boolean(fileError)}
-          >
-            {busy === 'compiling' ? 'compiling…' : 'load program'}
-          </button>
-        </div>
-        <p id={noteId} className="program-note">
-          loading replaces the active program on this device. it does not save a startup default.
-        </p>
-        <details className="program-includes">
-          <summary>
-            additional include files{includes.length > 0 && ` (${includes.length})`}
-          </summary>
-          <p>
-            standard LittleFoot library files are included. select any other files your program
-            imports.
-          </p>
-          <label htmlFor={includesId}>include files</label>
-          <input
-            id={includesId}
-            type="file"
-            multiple
-            disabled={disabled}
-            onChange={event => setIncludes(Array.from(event.target.files ?? []))}
-          />
-        </details>
+        <h2>load a LittleFoot program</h2>
+        <FileField
+          label="program"
+          prompt="choose a .littlefoot file"
+          accept=".littlefoot"
+          files={file ? [file] : []}
+          disabled={disabled}
+          onChange={files => setFile(files[0] ?? null)}
+        />
+        <FileField
+          label="include files, if it needs its own"
+          prompt="the standard library is built in"
+          multiple
+          files={includes}
+          disabled={disabled}
+          onChange={setIncludes}
+        />
+        {problem && (
+          <pre className="message error" role="alert">
+            {lowerFirst(problem)}
+          </pre>
+        )}
+        <button
+          type="submit"
+          className="button primary"
+          disabled={disabled || !file || Boolean(fileError)}
+        >
+          {busy === 'compiling' ? 'compiling' : 'load program'}
+        </button>
+        <p>it replaces the running program and is not saved as the startup default.</p>
       </form>
-      {program && program.owner !== 'device' && (
-        <div className="program-restore">
-          <button
-            type="button"
-            className="button secondary"
-            disabled={!connected || busy !== null || program.state === 'compiling'}
-            onClick={() => void restore()}
-          >
-            {busy === 'restoring' ? 'restoring…' : 'restore saved program'}
-          </button>
-          <p>restores the program saved on your device. device settings are not factory-reset.</p>
-        </div>
-      )}
-      {(fileError || loadError) && (
-        <pre className="message error program-error" role="alert">
-          {fileError || loadError}
-        </pre>
-      )}
-      {program && program.owner !== 'device' && (
-        <details className="program-details">
-          <summary>transfer details</summary>
-          <dl>
-            <div>
-              <dt>program</dt>
-              <dd>{program.code_size} bytes</dd>
-            </div>
-            <div>
-              <dt>memory</dt>
-              <dd>{program.heap_size} bytes</dd>
-            </div>
-          </dl>
-          <p>{program.message}</p>
-        </details>
-      )}
-    </section>
+    </div>
+  );
+}
+
+function FileField({
+  label,
+  prompt,
+  files,
+  onChange,
+  ...input
+}: {
+  label: string;
+  prompt: string;
+  files: File[];
+  onChange: (files: File[]) => void;
+  accept?: string;
+  multiple?: boolean;
+  disabled: boolean;
+}) {
+  return (
+    <label className="file-field">
+      <span>{label}</span>
+      <input
+        {...input}
+        type="file"
+        onChange={event => onChange(Array.from(event.target.files ?? []))}
+      />
+      <span className={files.length ? 'file-name chosen' : 'file-name'}>
+        <Icon name="file" />
+        {files.length ? files.map(file => file.name).join(', ') : prompt}
+      </span>
+    </label>
   );
 }

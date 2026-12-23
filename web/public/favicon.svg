@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>blocksd</title>
+  <rect width="32" height="32" rx="7" fill="#0a0812"/>
+  <g fill="none" stroke="#80ffea" stroke-width="2.5">
+    <rect x="6.25" y="6.25" width="7.5" height="7.5" rx="1.5"/>
+    <rect x="6.25" y="18.25" width="7.5" height="7.5" rx="1.5"/>
+    <rect x="18.25" y="18.25" width="7.5" height="7.5" rx="1.5"/>
+  </g>
+  <rect x="17" y="5" width="10" height="10" rx="2.5" fill="#e135ff"/>
+</svg>

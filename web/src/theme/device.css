@@ -1,0 +1,335 @@
+.device-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 40px;
+}
+.device-header dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+}
+dt {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+dd {
+  font-size: 13px;
+}
+.connection dt,
+.connection dd {
+  font-size: 13px;
+}
+.tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 28px 0 32px;
+  border-bottom: 1px solid var(--color-line);
+}
+.tabs nav {
+  display: flex;
+  gap: 28px;
+}
+.tabs a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--color-muted);
+  font-size: 15px;
+  font-weight: 600;
+  transition: color var(--motion);
+}
+.tabs a:hover {
+  color: var(--color-text);
+}
+.tabs a[aria-current] {
+  border-color: var(--color-purple);
+  color: var(--color-text);
+}
+.tabs a span {
+  color: var(--color-muted);
+  font: 13px var(--font-mono);
+}
+.setting-groups {
+  columns: 380px 3;
+  column-gap: 56px;
+}
+.setting-groups section {
+  break-inside: avoid;
+  margin-bottom: 40px;
+}
+.setting-groups h2 {
+  margin-bottom: 4px;
+  color: var(--color-cyan);
+}
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 60px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.setting:last-child {
+  border-bottom: 0;
+}
+.setting-label {
+  min-width: 0;
+  line-height: 1.35;
+}
+.setting-label small {
+  display: block;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.setting output {
+  overflow-wrap: anywhere;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.write-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-cyan);
+  font-size: 12px;
+}
+.write-status .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+.setting.pending .write-status,
+.write-status.pending {
+  color: var(--color-yellow);
+}
+.setting.error .write-status,
+.write-status.error {
+  color: #ff9d9d;
+}
+.amount {
+  display: grid;
+  grid-template-columns: minmax(80px, 148px) 56px;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+.amount input[type="text"] {
+  grid-column: 2;
+  min-height: 36px;
+  padding: 0 4px;
+  border-color: var(--color-line);
+  font: 13px var(--font-mono);
+  text-align: center;
+}
+.amount input[type="text"]:only-child {
+  grid-column: 1 / -1;
+  width: 136px;
+  justify-self: end;
+}
+.amount input[aria-invalid="true"] {
+  border-color: var(--color-red);
+}
+.preset-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.save-preset {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+}
+.save-preset input {
+  flex: 1;
+  max-width: 320px;
+}
+.preset {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 80px;
+  padding: 16px 0;
+  border-top: 1px solid var(--color-line);
+}
+.presets {
+  border-bottom: 1px solid var(--color-line);
+}
+.preset .block-glyph {
+  width: 44px;
+  height: 33px;
+}
+.preset-label {
+  flex: 1;
+  min-width: 0;
+}
+.preset-label h2 {
+  overflow-wrap: anywhere;
+}
+.preset-label p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.preset-label code {
+  font-size: 12px;
+}
+.preset-label .write-status {
+  font-size: 13px;
+}
+.preset-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.preset-actions > span {
+  margin-right: 8px;
+}
+.restore {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-right: 12px;
+  color: var(--color-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.program {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 40px 56px;
+}
+.program section,
+.program form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+.program p:not(.message) {
+  max-width: 52ch;
+  color: var(--color-muted);
+}
+.program .message {
+  width: 100%;
+  margin: 0;
+}
+.program dl {
+  display: flex;
+  gap: 32px;
+}
+.program-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.program-title h2 {
+  overflow-wrap: anywhere;
+}
+.state {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.state.ready,
+.state.uploaded {
+  color: var(--color-cyan);
+}
+.state.waiting,
+.state.compiling,
+.state.uploading,
+.state.restoring,
+.state.unresponsive {
+  color: var(--color-yellow);
+}
+.file-field {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  color: var(--color-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.file-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 14px;
+  overflow-wrap: anywhere;
+  border: 1px dashed var(--color-edge);
+  border-radius: 6px;
+  background: var(--color-void);
+  transition:
+    border-color var(--motion),
+    color var(--motion);
+}
+.file-field:hover .file-name {
+  border-color: var(--color-cyan);
+  color: var(--color-cyan);
+}
+.file-name.chosen {
+  border-style: solid;
+  color: var(--color-text);
+  font-family: var(--font-mono);
+}
+.file-field:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+@media (max-width: 760px) {
+  .device-header h1 {
+    font-size: 28px;
+  }
+  .device-header dl {
+    gap: 8px 24px;
+  }
+  .tabs {
+    margin: 20px 0 24px;
+  }
+  .amount {
+    grid-template-columns: minmax(72px, 120px) 52px;
+    gap: 10px;
+  }
+  .amount input[type="text"],
+  .button {
+    min-height: 44px;
+  }
+  .button.icon-only {
+    width: 44px;
+  }
+  .preset {
+    flex-wrap: wrap;
+  }
+  .preset-actions {
+    width: 100%;
+  }
+  .restore {
+    margin-right: auto;
+  }
+  .preset-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .save-preset {
+    display: contents;
+  }
+  .save-preset input {
+    flex: 1 0 100%;
+    max-width: none;
+  }
+  .save-preset .button {
+    flex: 1;
+  }
+}

@@ -132,6 +132,15 @@ export interface TouchEvent {
   vz: number;
 }
 
+export interface ButtonEvent {
+  type: 'button';
+  uid: number;
+  action: 'press' | 'release';
+  button_id: number;
+  button: string | null;
+  timestamp: number;
+}
+
 export type ServerMessage =
   | PongResponse
   | DiscoverResponse
@@ -145,5 +154,6 @@ export type ServerMessage =
   | ConfigChangedEvent
   | ConfigResetEvent
   | TouchEvent
+  | ButtonEvent
   | { type: 'subscribed'; events: string[] }
   | { type: 'error'; message: string; id?: string };
