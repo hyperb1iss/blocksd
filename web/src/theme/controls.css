@@ -106,6 +106,7 @@ select {
   cursor: pointer;
 }
 input[type="range"] {
+  touch-action: pan-y;
   appearance: none;
   height: 28px;
   min-width: 0;

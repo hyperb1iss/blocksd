@@ -8,6 +8,7 @@ import { Icon } from '../Icon';
 const MAX_SLIDER_RANGE = 512;
 const MAX_SEGMENT_CHARACTERS = 20;
 const SHARPS = [1, 3, 6, 8, 10];
+const SLIDER_KEYS = /^(Arrow|Page|Home|End)/;
 
 interface Props {
   value: ConfigValue;
@@ -190,12 +191,15 @@ function Amount({
           value={at}
           disabled={disabled}
           onChange={event => setDragged(Number(event.target.value))}
-          onKeyDown={() => {
-            keyHeld.current = true;
+          onKeyDown={event => {
+            if (SLIDER_KEYS.test(event.key)) keyHeld.current = true;
           }}
-          onKeyUp={settle}
+          onKeyUp={event => {
+            if (SLIDER_KEYS.test(event.key)) settle();
+          }}
           onPointerUp={settle}
-          onPointerCancel={settle}
+          // The browser cancels a touch that turns into a scroll, so nothing was chosen.
+          onPointerCancel={() => setDragged(null)}
           onBlur={settle}
           style={
             {
