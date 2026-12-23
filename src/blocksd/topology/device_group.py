@@ -58,7 +58,7 @@ from blocksd.protocol.remote_heap import RemoteHeap
 from blocksd.protocol.serial import is_serial_response, parse_serial_response
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Container
 
     from blocksd.device.connection import MidiTransport
 
@@ -204,7 +204,7 @@ class DeviceGroup:
             case GroupState.REQUESTING_SERIAL:
                 self._tick_serial(now)
             case GroupState.REQUESTING_TOPOLOGY:
-                self._tick_topology(now)
+                self._keep_topology_current(now)
             case GroupState.RUNNING:
                 self._tick_running(now)
 
@@ -217,30 +217,27 @@ class DeviceGroup:
         if now - self._last_serial_request > SERIAL_REQUEST_INTERVAL:
             self._send_serial_request()
 
-    def _tick_topology(self, now: float) -> None:
-        should_request = (
-            now - self._last_topology_received > TOPOLOGY_TIMEOUT
-            and now - self._last_topology_request > TOPOLOGY_REQUEST_INTERVAL
-            and self._topology_requests_sent < MAX_TOPOLOGY_REQUESTS
-        )
-        if should_request:
-            self._send_topology_request()
+    def _keep_topology_current(self, now: float) -> None:
+        """Request topology when it is due, and give up when nobody answers.
 
-        if self._topology_requests_sent >= MAX_TOPOLOGY_REQUESTS and not self._devices:
+        _schedule_topology_request() clears _last_topology_received, so after a
+        device timeout this asks again at once. If no request is answered, the
+        group ends and the next scan opens the port afresh, as the C++ host does
+        through failedToGetTopology.
+        """
+        if now - self._last_topology_request <= TOPOLOGY_REQUEST_INTERVAL:
+            return
+        if self._topology_requests_sent < MAX_TOPOLOGY_REQUESTS:
+            if now - self._last_topology_received > TOPOLOGY_TIMEOUT:
+                self._send_topology_request()
+        elif self._last_topology_received == 0.0:
             log.error("Failed to get topology from %s", self.conn.name)
             self.state = GroupState.FAILED
 
     def _tick_running(self, now: float) -> None:
-        # Topology re-request: matches C++ timerCallback condition exactly.
-        # _schedule_topology_request() resets _last_topology_received to 0.0,
-        # making this fire immediately (with 1s cooldown) after a device timeout.
-        if (
-            now - self._last_topology_received > TOPOLOGY_TIMEOUT
-            and now - self._last_topology_request > TOPOLOGY_REQUEST_INTERVAL
-            and self._topology_requests_sent < MAX_TOPOLOGY_REQUESTS
-        ):
-            self._send_topology_request()
-
+        self._keep_topology_current(now)
+        if self.state is GroupState.FAILED:
+            return
         self._check_api_timeouts(now)
         self._log_silent_devices(now)
         self._start_api_on_unconnected()
@@ -599,9 +596,22 @@ class DeviceGroup:
             for cb in self.on_device_removed:
                 cb(dev)
 
+    def _announce_departures(self, listed: Container[str] = ()) -> None:
+        """Report devices that stopped answering earlier and are now gone.
+
+        They left _devices when they timed out, but the public topology kept
+        listing them, so clients still show them.
+        """
+        for dev in self.topology.devices:
+            if dev.uid not in self._devices and dev.serial not in listed:
+                for cb in self.on_device_removed:
+                    cb(dev)
+
     def _remove_all_devices(self) -> None:
+        self._announce_departures()
         for uid in list(self._devices):
             self._remove_device(uid)
+        self.topology = Topology()
 
     def _schedule_topology_request(self) -> None:
         self._topology_requests_sent = 0
@@ -818,6 +828,7 @@ class DeviceGroup:
         incoming_serials = {d.serial for d in self._incoming_devices}
 
         # Remove devices no longer in topology
+        self._announce_departures(incoming_serials)
         to_remove = [
             uid for uid, dev in self._devices.items() if dev.serial not in incoming_serials
         ]

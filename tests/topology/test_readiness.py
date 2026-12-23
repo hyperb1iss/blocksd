@@ -15,7 +15,13 @@ from blocksd.api.server import ApiServer
 from blocksd.protocol.constants import BitSize, DeviceCommand, MessageFromHost
 from blocksd.protocol.packing import Packed7BitReader
 from blocksd.topology import device_group
-from blocksd.topology.device_group import API_PING_TIMEOUT, TICK_INTERVAL, DeviceGroup
+from blocksd.topology.device_group import (
+    API_PING_TIMEOUT,
+    MAX_TOPOLOGY_REQUESTS,
+    TICK_INTERVAL,
+    DeviceGroup,
+    GroupState,
+)
 from blocksd.topology.manager import TopologyManager
 from tests.topology.test_device_group import (
     MockMidiConnection,
@@ -187,3 +193,53 @@ def test_silence_is_logged_again_for_a_new_connection(
     assert _lines_about_answering(caplog) == []
     rig.advance(5)
     assert len(_lines_about_answering(caplog)) == 1
+
+
+def test_a_connection_that_answers_nothing_is_given_up(rig: Rig) -> None:
+    rig.advance(200)
+    assert rig.group.state is GroupState.RUNNING, "a rig that answers is left alone"
+
+    rig.answering.clear()
+    rig.topology_answers = False
+    rig.commands.clear()
+    rig.advance(API_PING_TIMEOUT + MAX_TOPOLOGY_REQUESTS + 2)
+
+    # The next scan then opens the port again instead of leaving the Block dead.
+    assert rig.group.state is GroupState.FAILED
+    requests = rig.commands.count((KEYBOARD, DeviceCommand.REQUEST_TOPOLOGY))
+    assert requests >= MAX_TOPOLOGY_REQUESTS
+
+
+def test_a_late_answer_to_the_last_topology_request_keeps_the_connection(rig: Rig) -> None:
+    rig.advance(5)
+    rig.answering.clear()
+    rig.topology_answers = False
+    rig.commands.clear()
+    while rig.commands.count((KEYBOARD, DeviceCommand.REQUEST_TOPOLOGY)) < MAX_TOPOLOGY_REQUESTS:
+        rig.advance(TICK_INTERVAL)
+
+    rig.advance(0.6)
+    rig.group._process_message(_build_topology_packet(SERIALS, [(0, 0, 1, 0)]))
+    rig.advance(30)
+    assert rig.group.state is GroupState.RUNNING
+
+
+@pytest.mark.parametrize("unplugged", ["from the keyboard", "with the keyboard"])
+def test_a_silent_device_is_reported_removed_when_it_leaves(rig: Rig, unplugged: str) -> None:
+    rig.advance(5)
+    rig.answering.remove(LIGHTPAD)
+    rig.topology_answers = False
+    rig.advance(API_PING_TIMEOUT + 1)
+    assert rig.request("discover")[LIGHTPAD] is False
+    lightpad = rig.group._uid_from_serial(LIGHTPAD)
+    rig.drain("device")
+
+    if unplugged == "from the keyboard":
+        rig.group._process_message(_build_topology_packet([KEYBOARD]))
+        assert rig.request("discover") == {KEYBOARD: True}
+    else:
+        rig.group._remove_all_devices()
+        assert rig.request("discover") == {}
+
+    removed = [event["uid"] for event in rig.drain("device")]
+    assert removed.count(lightpad) == 1
