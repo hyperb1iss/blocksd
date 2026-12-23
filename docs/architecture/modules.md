@@ -98,13 +98,13 @@ NDJSON and binary frame parsing/serialization. Distinguishes between binary fram
 
 EventBroadcaster. Pushes device, touch, and button events to subscribed clients. Manages per-client bounded queues and drops slow consumers to prevent server blocking.
 
-### `websocket.py`
+### `unix_socket.py`
 
-RFC 6455 WebSocket frame codec. Handles frame encoding/decoding, ping/pong, and close frames; the HTTP module handles the upgrade handshake. No external WebSocket library dependency.
+Ownership of the socket path. A lock on `<socket>.lock` decides which daemon may bind it, so two daemons starting together cannot remove each other's socket. A socket left by a crash is replaced; one that still answers is not.
 
 ### `http.py`
 
-Minimal HTTP parser and static file server. Serves the web dashboard's built static files and handles WebSocket upgrade requests.
+Responses for plain HTTP requests: the web dashboard's built static files, and the origin check for WebSocket upgrades. The `websockets` library parses requests and speaks the WebSocket protocol.
 
 ## led/
 

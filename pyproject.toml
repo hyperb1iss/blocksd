@@ -142,9 +142,6 @@ ignore = [
     "BLE001",   # broad except in event loop error boundaries (intentional)
     "S108",     # /tmp fallback path (XDG_RUNTIME_DIR preferred)
 ]
-"src/blocksd/api/http.py" = [
-    "S324",     # SHA1 required by WebSocket RFC 6455
-]
 "src/blocksd/protocol/data_change.py" = [
     "SLF001",   # module-private helpers accessing _writer on same-module class
 ]

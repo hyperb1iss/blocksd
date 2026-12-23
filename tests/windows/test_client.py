@@ -50,9 +50,9 @@ async def test_websocket_client_receives_events_before_response(web_server, monk
     server, port = web_server
     send = server._ws_send
 
-    def messages(writer, message):
-        send(writer, {"type": "test_event", "value": 42})
-        send(writer, message)
+    async def messages(websocket, message):
+        await send(websocket, {"type": "test_event", "value": 42})
+        await send(websocket, message)
 
     monkeypatch.setattr(server, "_ws_send", messages)
 

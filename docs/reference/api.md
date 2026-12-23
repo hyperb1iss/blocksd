@@ -12,6 +12,9 @@ Low-latency local IPC. This is the preferred method for local integrations.
 - Linux fallback path: `/tmp/blocksd/blocksd.sock`
 - macOS path: `/tmp/blocksd-<uid>/blocksd.sock`, using the current user's numeric ID
 - Permissions: directory `0700`, socket `0660`
+- Ownership: one daemon per path. The daemon holds an advisory lock on `blocksd.sock.lock` beside the socket while it runs, and a second daemon exits with "API socket is already active". The empty lock file stays after shutdown; leave it in place
+
+A daemon replaces a socket left by a crash. It never removes a live socket, a file that is not a socket, or a path it has no permission to inspect.
 
 ### WebSocket
 
@@ -19,6 +22,7 @@ Browser and network clients. Used by the web dashboard (`blocksd ui`).
 
 - Default: `ws://localhost:9010/ws`
 - Supports both binary LED frames and JSON messages
+- Follows RFC 6455: messages may be fragmented, and pings are answered. The daemon sends no keepalive pings and does not negotiate compression
 
 ## Protocol Overview
 
@@ -32,7 +36,19 @@ The server distinguishes inbound message types by the first byte:
 - `0xBD`: binary LED frame
 - Anything else: read as newline-delimited JSON
 
-WebSocket clients send JSON in text messages and the same 685-byte LED packet in binary messages. Binary acknowledgements arrive as one-byte binary messages; JSON responses and events arrive as text messages. The custom WebSocket codec has not been validated against a full conformance suite.
+WebSocket clients send JSON in text messages and the same 685-byte LED packet in binary messages. JSON responses and events arrive as text messages. Binary LED frames get no reply on this transport; send a JSON `frame` when you need an acknowledgement.
+
+A message can be up to 2 MiB on either transport. The Unix socket disconnects a client that sends more. The WebSocket closes with a status code:
+
+| Status | Meaning                                                                |
+| ------ | ---------------------------------------------------------------------- |
+| `1001` | The daemon is shutting down                                            |
+| `1002` | The client broke the WebSocket protocol, for example an unmasked frame |
+| `1007` | A text message is not valid UTF-8                                      |
+| `1008` | The client fell behind on events; see [Backpressure](#backpressure)    |
+| `1009` | The message is longer than 2 MiB                                       |
+
+The web server answers a request with more than 128 headers, or a header line over 8 KiB, with status `431`. It closes the connection without an answer when a request is malformed or has a body.
 
 ## Recommended Client Strategy
 
@@ -66,7 +82,7 @@ Pixel order is row-major: pixel `i` maps to `x = i % 15`, `y = i // 15`. Each pi
 
 ### Binary Ack
 
-Each parsed binary frame write returns one acknowledgement byte (inside a binary WebSocket message on that transport):
+On the Unix socket, each binary frame write returns one acknowledgement byte:
 
 | Value  | Meaning  |
 | ------ | -------- |
