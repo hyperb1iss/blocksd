@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Device, DeviceConnection } from '../lib/types';
 import { useBlocksd } from './useBlocksd';
 
@@ -57,15 +57,27 @@ export function useRig(): RigState {
 /** Serials of the blocks that have been unready for longer than connecting takes. */
 function useSilent(devices: Device[]): ReadonlySet<string> {
   const [silent, setSilent] = useState<ReadonlySet<string>>(new Set());
+  // Kept per block, so one that comes and goes does not hold back the others.
+  const since = useRef(new Map<string, number>());
   const unready = devices
     .filter(device => !device.ready)
     .map(device => device.serial)
     .join(' ');
   useEffect(() => {
-    const serials = new Set(unready.split(' '));
-    setSilent(known => new Set([...known].filter(serial => serials.has(serial))));
-    const timer = setTimeout(() => setSilent(serials), CONNECTING_MS);
-    return () => clearTimeout(timer);
+    const now = performance.now();
+    const started = new Map<string, number>();
+    for (const serial of unready.split(' ').filter(Boolean))
+      started.set(serial, since.current.get(serial) ?? now);
+    since.current = started;
+    const overdue = [...started].filter(([, start]) => now - start >= CONNECTING_MS);
+    setSilent(new Set(overdue.map(([serial]) => serial)));
+    const timers = [...started].map(([serial, start]) =>
+      setTimeout(
+        () => setSilent(known => new Set(known).add(serial)),
+        Math.max(0, start + CONNECTING_MS - now),
+      ),
+    );
+    return () => timers.forEach(clearTimeout);
   }, [unready]);
   return silent;
 }
