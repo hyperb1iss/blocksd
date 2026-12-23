@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+from enum import StrEnum
 from pathlib import Path
 
 import typer
@@ -95,6 +96,38 @@ def _run(cmd: list[str], *, sudo: bool = False, check: bool = True) -> bool:
         return False
     else:
         return result.returncode == 0
+
+
+class ServiceState(StrEnum):
+    MISSING = "missing"
+    STOPPED = "stopped"
+    RUNNING = "running"
+
+
+def _systemctl(*args: str) -> str:
+    command = ["systemctl", "--user", *args]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise RuntimeError(f"{' '.join(command)} failed ({result.returncode}): {detail}")
+    return result.stdout
+
+
+def service_state() -> ServiceState:
+    """Ask systemd whether the installed user service is running."""
+    output = _systemctl("show", "--property=LoadState,ActiveState", "blocksd.service")
+    lines = (line.partition("=") for line in output.splitlines())
+    properties = {name: value for name, _, value in lines}
+    if properties.get("LoadState") != "loaded":
+        return ServiceState.MISSING
+    if properties.get("ActiveState") in {"active", "activating", "reloading"}:
+        return ServiceState.RUNNING
+    return ServiceState.STOPPED
+
+
+def control_service(verb: str) -> None:
+    """Start, stop or restart the user service and return once systemd is done."""
+    _systemctl(verb, "blocksd.service")
 
 
 @app.command()

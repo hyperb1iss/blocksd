@@ -266,3 +266,37 @@ def test_bootstrap_failure_preserves_status_and_cleans_download(
     assert "Installed:" not in result.stdout
     assert not Path(bootstrap_env["INSTALL_LOG"]).exists()
     assert not list(Path(bootstrap_env["TMPDIR"]).iterdir())
+
+
+@pytest.mark.parametrize(
+    ("load", "active", "expected"),
+    [
+        ("not-found", "inactive", install.ServiceState.MISSING),
+        ("masked", "inactive", install.ServiceState.MISSING),
+        ("loaded", "inactive", install.ServiceState.STOPPED),
+        ("loaded", "failed", install.ServiceState.STOPPED),
+        # The API answers before systemd hears that the daemon is ready.
+        ("loaded", "activating", install.ServiceState.RUNNING),
+        ("loaded", "active", install.ServiceState.RUNNING),
+    ],
+)
+def test_service_state_reads_what_systemd_reports(
+    setup_commands: Mock, load: str, active: str, expected: install.ServiceState
+) -> None:
+    setup_commands.return_value = subprocess.CompletedProcess(
+        [], 0, f"LoadState={load}\nActiveState={active}\n", ""
+    )
+    assert install.service_state() is expected
+
+
+def test_control_service_reports_why_systemd_refused(setup_commands: Mock) -> None:
+    install.control_service("restart")
+    assert setup_commands.call_args.args[0] == [
+        "systemctl",
+        "--user",
+        "restart",
+        "blocksd.service",
+    ]
+    setup_commands.return_value = subprocess.CompletedProcess([], 5, "", "Unit not found.\n")
+    with pytest.raises(RuntimeError, match=r"start blocksd.service failed \(5\): Unit not found"):
+        install.control_service("start")

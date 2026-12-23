@@ -28,8 +28,12 @@ dependencies = [
     "websockets>=17.2",
 ]
 
+[project.optional-dependencies]
+tray = ["dbus-fast>=5.2.0; sys_platform == 'linux'"]
+
 [dependency-groups]
 dev = [
+    "blocksd[tray]",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
     "pytest-cov>=7.1.0",
@@ -145,6 +149,9 @@ ignore = [
 "src/blocksd/protocol/data_change.py" = [
     "SLF001",   # module-private helpers accessing _writer on same-module class
 ]
+"src/blocksd/tray/sni.py" = [
+    "ARG002",   # D-Bus derives method signatures from every declared parameter
+]
 "src/blocksd/sdnotify.py" = [
     "PLW0603",  # global state is intentional for singleton socket
 ]
@@ -195,3 +202,10 @@ include = ["src/blocksd/device/connection.py", "src/blocksd/topology/detector.py
 import-not-found = "ignore"
 missing-attribute = "ignore"
 missing-module-member = "ignore"
+
+# dbus-fast is installed on Linux only
+[[tool.ty.overrides]]
+include = ["src/blocksd/tray/"]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"

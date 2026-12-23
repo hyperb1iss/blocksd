@@ -61,6 +61,7 @@ export default defineConfig({
             { text: "Quick Start", link: "/guide/quick-start" },
             { text: "Configuration", link: "/guide/configuration" },
             { text: "Web Dashboard", link: "/guide/web-dashboard" },
+            { text: "System Tray", link: "/guide/tray" },
             { text: "LittleFoot Programs", link: "/guide/programs" },
           ],
         },

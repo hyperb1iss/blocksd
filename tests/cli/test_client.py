@@ -8,6 +8,7 @@ import json
 import socket
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -19,7 +20,7 @@ from blocksd.cli.app import app
 from blocksd.cli.client import ClientError, DaemonClient
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Iterable
 
 runner = CliRunner()
 DEVICE = {
@@ -44,7 +45,7 @@ def socket_path():
 
 
 @contextlib.contextmanager
-def serve(path: Path, handler: Callable[[dict], list[dict]]) -> Generator[Path]:
+def serve(path: Path, handler: Callable[[dict], Iterable[dict]]) -> Generator[Path]:
     errors: list[BaseException] = []
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
         server.bind(str(path))
@@ -300,3 +301,21 @@ def test_lighting_unanswered_renderer_exits_with_diagnostic(socket_path):
     assert result.exit_code == 1
     assert "not responding" in result.output
     assert "program status" in result.output
+
+
+def test_events_outlast_the_request_timeout_and_end_with_the_connection(socket_path):
+    def handle(request):
+        yield {"type": "first"}
+        yield response(request, type="subscribed")
+        time.sleep(0.2)
+        yield {"type": "second"}
+
+    with serve(socket_path, handle), DaemonClient(socket_path, timeout=0.1) as client:
+        client.request("subscribe", events=["device"])
+        events = client.events()
+        assert next(events) == {"type": "first"}
+        assert next(events) == {"type": "second"}
+        assert client._socket is not None
+        client._socket.shutdown(socket.SHUT_WR)
+        with pytest.raises(ClientError, match="closed the connection"):
+            next(events)

@@ -34,6 +34,7 @@ ROLI Blocks only work fully while a computer keeps talking to them. Without that
 
 - **Blocks that stay awake.** The daemon starts at login on Linux and macOS and keeps every Block inside its 5 second timeout, including ones joined magnetically to another.
 - **A dashboard for your rig.** See your Blocks laid out the way they are on your desk, change their settings, and save presets that come back when you plug in.
+- **A tray icon, if you want one.** On Linux, `blocksd[tray]` adds [a small menu](https://hyperb1iss.github.io/blocksd/guide/tray) with your Blocks, their battery, and the service controls.
 - **Light.** Paint the Lightpad's 15×15 grid or all 24 LUMI keys from the command line or your own code.
 - **Touch and buttons.** Position, pressure, velocity, and button presses, streamed to any program that asks.
 - **LittleFoot programs.** Compile and load `.littlefoot` source onto a Block without ROLI Dashboard.
