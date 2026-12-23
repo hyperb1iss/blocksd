@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { PresetLibrary as Library } from '../../hooks/usePresets';
 import { blockTypeOf, deviceName, lowerFirst } from '../../lib/format';
 import type { Device, Preset } from '../../lib/types';
@@ -134,6 +134,15 @@ function PresetRow({
 }) {
   const noteId = useId();
   const [deleting, setDeleting] = useState(false);
+  // The delete button and its question replace each other, so focus has to be carried across.
+  const keep = useRef<HTMLButtonElement>(null);
+  const trash = useRef<HTMLButtonElement>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (deleting) keep.current?.focus();
+    else if (asked.current) trash.current?.focus();
+    asked.current = deleting;
+  }, [deleting]);
   const application = library.applications[preset.id];
   const applying = library.presets.some(
     item => item.serial === preset.serial && library.applications[item.id]?.status === 'pending',
@@ -165,7 +174,7 @@ function PresetRow({
       {deleting ? (
         <div className="preset-actions">
           <span>delete this preset?</span>
-          <button type="button" className="button" onClick={() => setDeleting(false)}>
+          <button type="button" className="button" ref={keep} onClick={() => setDeleting(false)}>
             keep
           </button>
           <button
@@ -213,6 +222,7 @@ function PresetRow({
             disabled={locked}
             aria-label={`delete ${preset.name}`}
             title="delete"
+            ref={trash}
             onClick={() => setDeleting(true)}
           >
             <Icon name="trash" />

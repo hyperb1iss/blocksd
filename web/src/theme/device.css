@@ -133,6 +133,11 @@ dd {
   width: 136px;
   justify-self: end;
 }
+.amount small {
+  grid-column: 1 / -1;
+  color: #ff9d9d;
+  text-align: right;
+}
 .amount input[aria-invalid="true"] {
   border-color: var(--color-red);
 }

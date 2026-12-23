@@ -52,6 +52,14 @@ function wave(distance: number, { lit, elapsed }: SurfaceState): RGB {
   return mix(PURPLE, VIOLET, (behind - 3) / (WAVE_LENGTH - 4));
 }
 
+/** A cell near a finger, or cooling where one was. `closeness` is 1 right under it. */
+function touched(color: RGB, mark: Mark, closeness: number, now: number): RGB {
+  const fade = mark.released === null ? 1 : 1 - (now - mark.released) / TRAIL_MS;
+  const heat = closeness * fade;
+  const hot = mark.released === null ? mix(CYAN, WHITE, heat) : mix(PURPLE, CYAN, heat);
+  return mix(color, hot, Math.min(1, heat * 2.2));
+}
+
 function box(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -81,10 +89,7 @@ function paintPad(ctx: CanvasRenderingContext2D, state: SurfaceState) {
         const reach = 1.1 + mark.z * 3.2;
         const gap = Math.hypot(column - mark.x * (GRID - 1), row - mark.y * (GRID - 1));
         if (gap > reach) continue;
-        const fade = mark.released === null ? 1 : 1 - (state.now - mark.released) / TRAIL_MS;
-        const heat = (1 - gap / reach) * fade;
-        const hot = mark.released === null ? mix(CYAN, WHITE, heat) : mix(PURPLE, CYAN, heat);
-        color = mix(color, hot, Math.min(1, heat * 2.2));
+        color = touched(color, mark, 1 - gap / reach, state.now);
       }
       box(
         ctx,
@@ -106,15 +111,13 @@ function paintKeys(ctx: CanvasRenderingContext2D, state: SurfaceState, rounded: 
   const pitch = (6 - left * 2) / 14;
   const radius = rounded ? pitch * 0.42 : [0.02, 0.02, 0.07, 0.07];
   for (let key = 0; key < 14; key++) {
-    box(
-      ctx,
-      left + key * pitch + 0.02,
-      top,
-      pitch - 0.04,
-      bottom - top,
-      radius,
-      wave(Math.abs(key - 6.5), state),
-    );
+    let color = wave(Math.abs(key - 6.5), state);
+    if (state.marks.length > 0) color = mix(OFF, color, 0.25);
+    for (const mark of state.marks) {
+      const gap = Math.abs(key - Math.min(13, Math.floor(mark.x * 14))) / (1 + mark.z * 1.5);
+      if (gap < 1) color = touched(color, mark, 1 - gap, state.now);
+    }
+    box(ctx, left + key * pitch + 0.02, top, pitch - 0.04, bottom - top, radius, color);
   }
   const width = pitch * 0.62;
   for (let key = 0; key < 13; key++) {
@@ -186,6 +189,14 @@ export function paintSurface(
         paintButton(ctx, 0.26 + button * 0.3, 0.24, 0.075, state.buttons.has(button), state);
   } else if (width === 2 && height === 1) paintControl(ctx, state);
   else paintPad(ctx, state);
+  // These two have a single mode button that the drawing has no place for, so the rim lights.
+  if (state.buttons.size > 0 && (blockType === 'seaboard' || (width === 2 && height === 2))) {
+    ctx.beginPath();
+    ctx.roundRect(0.08, 0.08, width - 0.16, height - 0.16, 0.05);
+    ctx.lineWidth = 0.035;
+    ctx.strokeStyle = css(CYAN);
+    ctx.stroke();
+  }
   return state.lit || state.marks.length > 0;
 }
 

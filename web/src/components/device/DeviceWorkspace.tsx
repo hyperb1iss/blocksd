@@ -84,7 +84,10 @@ export function DeviceWorkspace({
           />
         </PresetLibrary>
       )}
-      {active === 'program' && <ProgramPanel serial={device.serial} />}
+      {/* Stays mounted so a compile keeps its result while another tab is open. */}
+      <div hidden={active !== 'program'}>
+        <ProgramPanel serial={device.serial} />
+      </div>
     </div>
   );
 }

@@ -141,29 +141,41 @@ function Amount({
   min,
   max,
 }: ControlProps & { min: number; max: number }) {
-  // Only set while a finger or a caret is in the control. Otherwise the block's value shows.
-  const [draft, setDraft] = useState<string | null>(null);
+  // Each is set only while its own input is being edited. Otherwise the block's value shows.
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [typed, setTyped] = useState<string | null>(null);
   const slider = useRef<HTMLInputElement>(null);
-  const text = draft ?? String(value);
+  const keyHeld = useRef(false);
+  const text = typed ?? String(dragged ?? value);
   const number = Number(text);
   const valid = /^-?\d+$/.test(text.trim()) && number >= min && number <= max;
-  const commit = (next: number) => {
-    setDraft(null);
-    onChange(next);
+  const settle = () => {
+    keyHeld.current = false;
+    if (dragged === null) return;
+    setDragged(null);
+    onChange(dragged);
   };
-  const latest = useRef(commit);
-  latest.current = commit;
+  const enter = () => {
+    if (typed === null || !valid) return;
+    setTyped(null);
+    onChange(number);
+  };
+  const latest = useRef(settle);
+  latest.current = settle;
   const sliding = max - min <= MAX_SLIDER_RANGE;
-  // React's onChange fires on every step of a drag. The DOM change event fires once it settles.
+  // Assistive technology can move a slider without a pointer or a key. The DOM change event
+  // covers that; a held arrow key fires it on every repeat, so key presses settle on release.
   useEffect(() => {
     const element = slider.current;
     if (!element || !sliding) return;
-    const settle = () => latest.current(Number(element.value));
-    element.addEventListener('change', settle);
-    return () => element.removeEventListener('change', settle);
+    const changed = () => {
+      if (!keyHeld.current) latest.current();
+    };
+    element.addEventListener('change', changed);
+    return () => element.removeEventListener('change', changed);
   }, [sliding]);
   const position = (point: number) => `${((point - min) / (max - min)) * 100}%`;
-  const at = valid ? number : value;
+  const at = typed !== null && valid ? number : (dragged ?? value);
   const origin = Math.max(min, Math.min(max, 0));
   return (
     <div className="amount">
@@ -177,7 +189,14 @@ function Amount({
           step={1}
           value={at}
           disabled={disabled}
-          onChange={event => setDraft(event.target.value)}
+          onChange={event => setDragged(Number(event.target.value))}
+          onKeyDown={() => {
+            keyHeld.current = true;
+          }}
+          onKeyUp={settle}
+          onPointerUp={settle}
+          onPointerCancel={settle}
+          onBlur={settle}
           style={
             {
               '--from': position(Math.min(origin, at)),
@@ -191,17 +210,23 @@ function Amount({
         inputMode="numeric"
         aria-label={`${label}, exact value`}
         aria-invalid={!valid}
-        title={`${min} to ${max}`}
+        aria-describedby={`${id}-range`}
         value={text}
         disabled={disabled}
-        onChange={event => setDraft(event.target.value)}
+        onChange={event => setTyped(event.target.value)}
         onFocus={event => event.target.select()}
         onKeyDown={event => {
-          if (event.key === 'Enter' && valid) commit(number);
-          if (event.key === 'Escape') setDraft(null);
+          if (event.key === 'Enter') enter();
+          if (event.key === 'Escape') setTyped(null);
         }}
-        onBlur={() => (valid ? commit(number) : setDraft(null))}
+        onBlur={() => {
+          enter();
+          setTyped(null);
+        }}
       />
+      <small id={`${id}-range`} hidden={valid}>
+        {min} to {max}
+      </small>
     </div>
   );
 }

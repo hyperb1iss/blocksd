@@ -20,10 +20,6 @@ function describe(connected: boolean, program: DeviceProgram | null): string {
   if (!program) return 'reading the current program.';
   if (program.state === 'uploaded' && program.owner === 'custom')
     return 'the block has the whole program. blocksd cannot tell whether it is running.';
-  if (program.state === 'unresponsive')
-    return program.owner === 'custom'
-      ? 'the block has not acknowledged the complete upload. check its connection.'
-      : 'the lighting program has not answered. check the connection.';
   return lowerFirst(program.message);
 }
 

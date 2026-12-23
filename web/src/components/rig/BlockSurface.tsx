@@ -61,8 +61,11 @@ export function BlockSurface({
         schedule();
       }
       if (msg.type !== 'touch' || msg.uid !== uid) return;
+      const now = performance.now();
       const previous = fingers.get(msg.index);
-      if (previous) previous.released = performance.now();
+      if (previous) previous.released = now;
+      // Browsers pause drawing in a hidden tab, so finished trails are dropped here too.
+      marks = liveMarks(marks, now);
       fingers.delete(msg.index);
       if (msg.action !== 'end') {
         const mark = { x: msg.x, y: msg.y, z: msg.z, released: null };
