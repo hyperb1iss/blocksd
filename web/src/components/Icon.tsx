@@ -1,3 +1,5 @@
+import mark from '../assets/mark.svg';
+
 const paths = {
   presets: 'M4 5h16M4 12h16M4 19h16M9 3v4M15 10v4M7 17v4',
   refresh:
@@ -29,16 +31,7 @@ export function Icon({ name }: { name: keyof typeof paths }) {
 }
 
 export function BrandMark() {
-  return (
-    <svg className="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
-      <g fill="none" stroke="var(--color-cyan)" strokeWidth="2">
-        <rect x="2" y="2" width="8" height="8" rx="1.5" />
-        <rect x="2" y="14" width="8" height="8" rx="1.5" />
-        <rect x="14" y="14" width="8" height="8" rx="1.5" />
-      </g>
-      <rect x="13" y="1" width="10" height="10" rx="2.5" fill="var(--color-purple)" />
-    </svg>
-  );
+  return <img className="brand-mark" src={mark} alt="" />;
 }
 
 /** A device family at sidebar size, drawn to the same proportions as the rig. */

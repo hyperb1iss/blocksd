@@ -58,6 +58,14 @@ Maps serial number prefixes to `BlockType` values. Used during device identifica
 
 SDK system configuration IDs and their names, displayed by `blocksd config list`. Config synchronization and API requests use numeric IDs directly.
 
+### `settings.py`
+
+Labels, groups, and value types for system settings, and validation against the ranges a device reports. The dashboard builds its controls from this.
+
+### `coremidi.py`
+
+Stable CoreMIDI port identity on macOS, where RtMidi's port numbers shift as devices come and go.
+
 ## topology/
 
 ### `detector.py`
@@ -108,6 +116,10 @@ The RGB565 LED grid. Provides a 15x15 pixel buffer with color conversion (RGB888
 
 Built-in LED pattern generators: solid fill, horizontal/vertical gradient, rainbow, and checkerboard. Each generator modifies the supplied grid.
 
+### `program.py` and `buffered_program.py`
+
+Bring a renderer up on a device and publish frames to it. They wait for the renderer to answer a challenge before sending pixels, and swap complete Lightpad frames between its two banks.
+
 ## littlefoot/
 
 ### `opcodes.py`
@@ -120,21 +132,29 @@ Bytecode assembler with program-relative label resolution and the SDK native sig
 
 ### `programs.py`
 
-The 145-byte Lightpad renderer reads a 450-byte RGB565 heap and paints each grid pixel. The 130-byte LUMI renderer in `keys.py` reads a 48-byte heap and paints each key while preserving the default musical handler. Both initialise the display and answer host execution challenges before the host publishes pixel data.
+The 474-byte Lightpad renderer paints from a 900-byte heap that holds two RGB565 frames, so a half-sent frame is never shown. The 144-byte LUMI renderer in `keys.py` reads a 48-byte heap and paints each key while preserving the default musical handler. Both initialise the display and answer host execution challenges before the host publishes pixel data.
+
+### `compiler.py`, `source.py`, `upload.py`
+
+Compile `.littlefoot` source with the bundled vendor compiler, resolve its includes and metadata defaults, and track the upload.
 
 ## cli/
 
 ### `app.py`
 
-The main Typer application. Defines top-level commands (`run`, `ui`, `status`) and registers subcommand groups (`led`, `config`, `install`, `uninstall`).
+The main Typer application. Defines `run`, `ui`, and `status`, and registers `install`, `uninstall`, and the `led`, `config`, and `program` groups.
 
-### `led.py`, `config.py`
+### `client.py`
 
-LED pattern and device configuration CLI commands. These create their own TopologyManager and access MIDI directly; they are not socket clients.
+The connection every device command uses to reach the running daemon: the Unix socket on Linux and macOS, the WebSocket on Windows. It also picks the device when `--device` is omitted.
 
-### `install.py`
+### `led.py`, `config.py`, `program.py`
 
-systemd service and udev rule installation/uninstallation. Generates the service file and udev rules from templates and writes them to the appropriate system locations.
+Lighting, settings, and LittleFoot commands. They are clients of the running daemon and never open a MIDI port.
+
+### `install.py` and `launchd.py`
+
+Install and remove the background service: a systemd user service with udev rules on Linux, or a LaunchAgent on macOS.
 
 ## Other Modules
 
@@ -145,6 +165,14 @@ The asyncio main loop. Creates the TopologyManager, starts the API server, handl
 ### `config/schema.py` and `config/loader.py`
 
 Pydantic-based configuration schema and TOML file loader. Parses settings into DaemonConfig. API and web settings are applied; timing fields are currently not forwarded to the topology runtime.
+
+### `config/presets.py`
+
+Named snapshots of a device's settings, saved atomically, and the optional restore when a device connects.
+
+### `paths.py`
+
+Where configuration and the local socket live on each platform.
 
 ### `sdnotify.py`
 

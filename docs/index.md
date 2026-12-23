@@ -3,45 +3,53 @@ layout: home
 
 hero:
   name: blocksd
-  text: ROLI Blocks without ROLI's apps
-  tagline: "ROLI Blocks host protocol, implemented from reference code. Topology discovery, keepalive, LED streaming, pressure-sensitive touch, device configuration. Linux and macOS, with a Windows preview."
+  text: Keeps ROLI Blocks alive
+  tagline: An open source daemon for Linux, macOS, and Windows that finds your Blocks, keeps them awake, lights them, and changes their settings. No ROLI software needed.
+  image:
+    light: /brand/mark-light.svg
+    dark: /brand/mark.svg
+    alt: blocksd logo
   actions:
     - theme: brand
-      text: Get Started
-      link: /guide/
+      text: Install
+      link: /guide/installation
     - theme: alt
-      text: View on GitHub
+      text: Quick start
+      link: /guide/quick-start
+    - theme: alt
+      text: GitHub
       link: https://github.com/hyperb1iss/blocksd
 
 features:
-  - icon: 🔌
-    title: API Mode Keepalive
-    details: Periodic pings prevent the 5-second device timeout. Blocks stay in API mode indefinitely, no more searching animations.
-  - icon: 🏗️
-    title: Topology Management
-    details: Auto-discovers devices over USB, tracks DNA-connected blocks through master. Full mesh networking awareness.
-  - icon: 💡
-    title: LED Control
-    details: 15x15 RGB grid on Lightpad Block / M and per-key colors on LUMI Keys. CLI patterns and binary frame streaming.
-  - icon: 👆
-    title: Touch & Button Events
-    details: Normalized pressure-sensitive touch data (x, y, z, velocity) and button callbacks over Unix socket and WebSocket.
-  - icon: ⚙️
-    title: Device Configuration
-    details: Read and write device settings like velocity sensitivity, MIDI channel, scale mode, and more via CLI or API.
-  - icon: 🛡️
-    title: Background Service
-    details: "A systemd user service with watchdog heartbeat and udev rules on Linux, or a LaunchAgent on macOS. Install with one command."
+  - title: Blocks that stay awake
+    details: A Block drops out after 5 seconds without a host. The daemon keeps every Block talking, including ones joined magnetically to another.
+    link: /protocol/lifecycle
+    linkText: Connection lifecycle
+  - title: A dashboard for your rig
+    details: See your Blocks laid out the way they are on your desk, change their settings, and save presets that return when you plug in.
+    link: /guide/web-dashboard
+    linkText: Web dashboard
+  - title: Light
+    details: Paint the Lightpad's 15x15 grid or all 24 LUMI keys from the command line, or stream frames from your own program.
+    link: /reference/cli#blocksd-led
+    linkText: LED commands
+  - title: Touch and buttons
+    details: Position, pressure, velocity, and button presses over a WebSocket or a Unix socket.
+    link: /reference/api#event-stream
+    linkText: Event stream
+  - title: LittleFoot programs
+    details: Compile and load .littlefoot source onto a Block without ROLI Dashboard.
+    link: /guide/programs
+    linkText: Load a program
+  - title: The protocol, written down
+    details: ROLI never documented how Blocks talk. These pages do, down to the bit.
+    link: /protocol/
+    linkText: Protocol reference
 ---
 
-<style>
-:root {
-  --vp-home-hero-name-color: transparent;
-  --vp-home-hero-name-background: linear-gradient(135deg, #e135ff 0%, #80ffea 100%);
-}
+<div class="home-dashboard"><img src="/dashboard.png" alt="The dashboard with a Lightpad Block M joined to the left of a LUMI Keys Block" width="2880" height="1800"></div>
 
-.dark {
-  --vp-home-hero-image-background-image: linear-gradient(135deg, rgba(225, 53, 255, 0.2) 0%, rgba(128, 255, 234, 0.2) 100%);
-  --vp-home-hero-image-filter: blur(56px);
-}
+<style>
+.home-dashboard { padding-top: 48px; }
+.home-dashboard img { display: block; width: 100%; height: auto; border: 1px solid var(--vp-c-divider); border-radius: 12px; }
 </style>

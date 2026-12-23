@@ -154,8 +154,8 @@ API_MODE_PING_TIMEOUT_MS = 5000
 
 | ID  | Name                     | Extra bits                  |
 | --- | ------------------------ | --------------------------- |
-| `0` | endOfPacket              | :                           |
-| `1` | endOfChanges             | :                           |
+| `0` | endOfPacket              | none                        |
+| `1` | endOfChanges             | none                        |
 | `2` | skipBytesFew             | 4b count                    |
 | `3` | skipBytesMany            | 8b count                    |
 | `4` | setSequenceOfBytes       | (8b value + 1b continues)×N |

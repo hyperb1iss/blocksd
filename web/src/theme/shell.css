@@ -29,7 +29,7 @@
   font-weight: inherit;
 }
 .brand-mark {
-  width: 28px;
+  width: auto;
   height: 28px;
 }
 .sidebar > nav {
@@ -235,7 +235,7 @@
     font-size: 22px;
   }
   .brand-mark {
-    width: 24px;
+    width: auto;
     height: 24px;
   }
   .sidebar > nav {

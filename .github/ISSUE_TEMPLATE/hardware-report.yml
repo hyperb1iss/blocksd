@@ -1,0 +1,60 @@
+name: Hardware report
+description: Tell us how a Block behaves with blocksd, working or not
+title: "[hardware] "
+labels: ["hardware"]
+body:
+  - type: dropdown
+    id: block
+    attributes:
+      label: Which Block?
+      options:
+        - Lightpad Block
+        - Lightpad Block M
+        - LUMI Keys Block
+        - Seaboard Block
+        - Live Block
+        - Loop Block
+        - Touch Block
+        - Developer Control Block
+        - Another ROLI device
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How is it connected?
+      options:
+        - USB
+        - Joined to another Block
+        - Both, in different attempts
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and version
+      placeholder: Arch Linux, kernel 7.3
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happens?
+      description: What you did, what the Block showed, and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of blocksd status --probe
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Daemon log
+      description: |
+        Stop the service, run `blocksd run -v`, repeat what you did, and paste the log.
+        Logs contain the serial numbers of your Blocks. Remove them if you would rather not share them.
+      render: text

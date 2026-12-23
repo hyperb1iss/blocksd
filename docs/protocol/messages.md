@@ -114,8 +114,8 @@ Each command starts with a 3-bit command ID:
 
 | ID  | Name                     | Extra Bits                   | Description                             |
 | --- | ------------------------ | ---------------------------- | --------------------------------------- |
-| `0` | endOfPacket              | :                            | End of this packet's changes            |
-| `1` | endOfChanges             | :                            | All changes complete                    |
+| `0` | endOfPacket              | none                         | End of this packet's changes            |
+| `1` | endOfChanges             | none                         | All changes complete                    |
 | `2` | skipBytesFew             | 4b count                     | Skip 1-15 heap bytes                    |
 | `3` | skipBytesMany            | 8b count                     | Skip 1-255 heap bytes                   |
 | `4` | setSequenceOfBytes       | (8b value + 1b continue) x N | Write a sequence of distinct bytes      |
