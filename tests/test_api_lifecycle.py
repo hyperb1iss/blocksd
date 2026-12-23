@@ -51,6 +51,56 @@ async def test_stop_closes_idle_clients_and_detaches_events(socket_dir, transpor
         await server.stop()
 
 
+@pytest.mark.parametrize("answers", [True, False])
+async def test_stop_tells_websocket_clients_the_server_is_going_away(monkeypatch, answers):
+    from tests.raw_websocket import CLOSE, client_frame, open_handshake, read_server_frame
+
+    if not answers:
+        monkeypatch.setattr("blocksd.api.server._CLOSE_GRACE_SECONDS", 0.05)
+    server = WebServer(TopologyManager(), port=0)
+    await server.start()
+    assert server._server is not None
+    _, reader, writer = await open_handshake(server._server.sockets[0].getsockname()[1])
+    going_away = (1001).to_bytes(2, "big")
+    async with asyncio.timeout(3):
+        stopping = asyncio.create_task(server.stop())
+        assert await read_server_frame(reader) == (CLOSE, going_away)
+        if answers:
+            writer.write(client_frame(CLOSE, going_away))
+        assert await reader.read() == b""
+        if answers:
+            writer.close()
+        await stopping
+    writer.close()
+    await writer.wait_closed()
+
+
+async def test_stop_cancels_a_command_still_running(monkeypatch):
+    from tests.raw_websocket import TEXT, client_frame, open_handshake
+
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def compile_forever(*_args):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    monkeypatch.setattr("blocksd.api.server._CLOSE_GRACE_SECONDS", 0.05)
+    server = WebServer(TopologyManager(), port=0)
+    monkeypatch.setattr(server, "_handle_json_async", compile_forever)
+    await server.start()
+    assert server._server is not None
+    _, _, writer = await open_handshake(server._server.sockets[0].getsockname()[1])
+    writer.write(client_frame(TEXT, b"{}"))
+    async with asyncio.timeout(3):
+        await started.wait()
+        await server.stop()
+    assert cancelled.is_set()
+    writer.close()
+
+
 async def test_socket_path_does_not_replace_regular_file(tmp_path):
     path = tmp_path / "api.sock"
     path.write_text("keep me")
@@ -206,7 +256,7 @@ async def test_invalid_config_retains_request_id(server_class, value):
 async def test_transport_keeps_connection_after_compatibility_requests(
     socket_dir, monkeypatch, transport
 ):
-    from blocksd.api.websocket import read_frame
+    from tests.raw_websocket import read_server_frame
     from tests.test_web_server import _build_masked_frame
 
     manager = TopologyManager()
@@ -248,7 +298,7 @@ async def test_transport_keeps_connection_after_compatibility_requests(
                 if transport == "unix":
                     response = json.loads(await reader.readline())
                 else:
-                    frame = await read_frame(reader)
+                    frame = await read_server_frame(reader)
                     assert frame is not None
                     response = json.loads(frame[1])
                 assert response["type"] == expected_type
@@ -263,8 +313,8 @@ async def test_transport_keeps_connection_after_compatibility_requests(
 @pytest.mark.parametrize("transport", ["unix", "tcp"])
 async def test_overflowed_subscriber_is_disconnected(socket_dir, transport):
     """A client that fell behind learns so by losing its connection."""
-    from blocksd.api.websocket import WSOpcode, read_frame
     from blocksd.device.models import TouchEvent
+    from tests.raw_websocket import CLOSE, read_server_frame
     from tests.test_web_server import _build_masked_frame
 
     manager = TopologyManager()
@@ -290,10 +340,10 @@ async def test_overflowed_subscriber_is_disconnected(socket_dir, transport):
         if transport == "unix":
             line = await reader.readline()
             return json.loads(line) if line else None
-        frame = await read_frame(reader)
+        frame = await read_server_frame(reader)
         if frame is None:
             return None
-        if frame[0] == WSOpcode.CLOSE:
+        if frame[0] == CLOSE:
             assert frame[1][:2] == (1008).to_bytes(2, "big")
             return None
         return json.loads(frame[1])

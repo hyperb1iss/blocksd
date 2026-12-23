@@ -69,7 +69,7 @@ class TestWebServerIntegration:
         await srv.stop()
 
     def _get_port(self, server: WebServer) -> int:
-        assert isinstance(server._server, asyncio.Server)
+        assert server._server is not None
         sockets = server._server.sockets
         return sockets[0].getsockname()[1]
 
@@ -243,3 +243,32 @@ async def test_cross_origin_browser_cannot_upgrade(origin):
         await writer.wait_closed()
     finally:
         await server.stop()
+
+
+@pytest.mark.parametrize(
+    ("request_line", "status"),
+    [
+        ("GET /ws?reconnect=1 HTTP/1.1", b"200 OK"),
+        ("GET /devices?serial=LPM HTTP/1.1", b"200 OK"),
+        ("OPTIONS / HTTP/1.1", b"204 No Content"),
+        ("POST / HTTP/1.1", b"405 Method Not Allowed"),
+    ],
+)
+async def test_plain_http_requests(tmp_path, request_line, status):
+    (tmp_path / "index.html").write_text("dashboard")
+    server = WebServer(TopologyManager(), port=0, static_dir=tmp_path)
+    await server.start()
+    try:
+        assert server._server is not None
+        port = server._server.sockets[0].getsockname()[1]
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(f"{request_line}\r\nHost: localhost:{port}\r\n\r\n".encode())
+        response = await asyncio.wait_for(reader.read(), 2)
+        writer.close()
+        await writer.wait_closed()
+    finally:
+        await server.stop()
+    head, _, body = response.partition(b"\r\n\r\n")
+    assert head.startswith(b"HTTP/1.1 " + status)
+    assert b"Access-Control-Allow-Origin: *" in head
+    assert (body == b"dashboard") == (status == b"200 OK")

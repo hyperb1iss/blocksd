@@ -15,6 +15,9 @@ import struct
 from dataclasses import dataclass
 from typing import Any
 
+# Longest message either transport accepts from a client.
+MAX_MESSAGE_SIZE = 2 * 1024 * 1024
+
 # Binary frame constants
 BINARY_MAGIC = 0xBD
 BINARY_TYPE_FRAME = 0x01

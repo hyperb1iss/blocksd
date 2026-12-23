@@ -11,33 +11,32 @@ import asyncio
 import contextlib
 import json
 import logging
-import struct
 import sys
 import time
 from typing import TYPE_CHECKING, Any
 
+from websockets.asyncio.server import serve
+from websockets.exceptions import ConnectionClosed
+from websockets.frames import CloseCode
+
 from blocksd.api.commands import ApiCommands
 from blocksd.api.events import EVENT_OVERFLOW_MESSAGE
-from blocksd.api.http import (
-    http_response,
-    parse_request,
-    serve_static,
-    websocket_origin_allowed,
-    ws_upgrade_response,
-)
+from blocksd.api.http import http_response, serve_static, websocket_origin_allowed
 from blocksd.api.protocol import (
     BINARY_FRAME_SIZE,
     BINARY_MAGIC,
+    MAX_MESSAGE_SIZE,
     encode_json,
 )
 from blocksd.api.unix_socket import UnixSocketClaim
-from blocksd.api.websocket import WSOpcode, build_frame, read_frame
 from blocksd.paths import default_socket_path
 from blocksd.web import resolve_static_dir
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
     from pathlib import Path
+
+    from websockets.asyncio.server import Server, ServerConnection
+    from websockets.http11 import Request, Response
 
     from blocksd.config.presets import PresetService
     from blocksd.device.models import ConfigValue
@@ -46,12 +45,12 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 _OVERFLOW_ERROR = {"type": "error", "message": EVENT_OVERFLOW_MESSAGE}
-# RFC 6455 status 1008 (policy violation), followed by a UTF-8 reason.
-_WS_OVERFLOW_CLOSE = struct.pack("!H", 1008) + b"event queue overflowed"
+# How long shutdown waits for WebSocket clients to answer its close frame.
+_CLOSE_GRACE_SECONDS = 1.0
 
 
 class _ApiTransport(ApiCommands):
-    """Own listeners, accepted connection tasks, and topology subscriptions."""
+    """Own client handler tasks and topology subscriptions."""
 
     def __init__(
         self,
@@ -61,23 +60,14 @@ class _ApiTransport(ApiCommands):
         web_url: str | None = None,
     ) -> None:
         super().__init__(manager, presets=presets, web_url=web_url)
-        self._server: asyncio.Server | None = None
         self._clients: set[asyncio.Task[None]] = set()
         self._events_attached = False
 
-    def _accept(
-        self,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
-        handler: Callable[[asyncio.StreamReader, asyncio.StreamWriter], Coroutine[Any, Any, None]],
-    ) -> None:
-        if self._server is None or not self._server.is_serving():
-            writer.close()
-            return
-        task = asyncio.create_task(handler(reader, writer))
-        self._clients.add(task)
-        task.add_done_callback(self._clients.discard)
-        task.add_done_callback(lambda _: writer.close())
+    async def _cancel_clients(self) -> None:
+        clients = list(self._clients)
+        for task in clients:
+            task.cancel()
+        await asyncio.gather(*clients, return_exceptions=True)
 
     def _attach_events(self) -> None:
         self._manager.on_device_added.append(self._broadcaster.broadcast_device_added)
@@ -104,29 +94,18 @@ class _ApiTransport(ApiCommands):
         device = self._manager.find_device(uid)
         self._broadcaster.broadcast_config_complete(uid, serial=device.serial if device else None)
 
-    async def stop(self) -> None:
-        """Stop accepting work, join all clients, and release callback ownership."""
-        if self._server is not None:
-            self._server.close()
-            # Closing would wait for clients that no longer read their events.
-            self._server.abort_clients()
-        clients = list(self._clients)
-        for task in clients:
-            task.cancel()
-        await asyncio.gather(*clients, return_exceptions=True)
-        if self._server is not None:
-            await self._server.wait_closed()
-            self._server = None
-        if self._events_attached:
-            self._manager.on_device_added.remove(self._broadcaster.broadcast_device_added)
-            self._manager.on_device_removed.remove(self._broadcaster.broadcast_device_removed)
-            self._manager.on_touch_event.remove(self._broadcaster.broadcast_touch)
-            self._manager.on_button_event.remove(self._broadcaster.broadcast_button)
-            self._manager.on_topology_changed.remove(self._broadcaster.broadcast_topology_changed)
-            self._manager.on_config_changed.remove(self._on_config_changed)
-            self._manager.on_config_reset.remove(self._on_config_reset)
-            self._manager.on_config_complete.remove(self._on_config_complete)
-            self._events_attached = False
+    def _detach_events(self) -> None:
+        if not self._events_attached:
+            return
+        self._manager.on_device_added.remove(self._broadcaster.broadcast_device_added)
+        self._manager.on_device_removed.remove(self._broadcaster.broadcast_device_removed)
+        self._manager.on_touch_event.remove(self._broadcaster.broadcast_touch)
+        self._manager.on_button_event.remove(self._broadcaster.broadcast_button)
+        self._manager.on_topology_changed.remove(self._broadcaster.broadcast_topology_changed)
+        self._manager.on_config_changed.remove(self._on_config_changed)
+        self._manager.on_config_reset.remove(self._on_config_reset)
+        self._manager.on_config_complete.remove(self._on_config_complete)
+        self._events_attached = False
 
 
 class ApiServer(_ApiTransport):
@@ -150,6 +129,7 @@ class ApiServer(_ApiTransport):
             self._socket_path,
             private_directory=socket_path is None and sys.platform == "darwin",
         )
+        self._server: asyncio.Server | None = None
         self._start_time = time.monotonic()
         self._client_count = 0
 
@@ -158,9 +138,9 @@ class ApiServer(_ApiTransport):
         if self._server is not None:
             return
         self._server = await asyncio.start_unix_server(
-            lambda reader, writer: self._accept(reader, writer, self._handle_client),
+            self._accept,
             sock=self._claim.acquire(),
-            limit=2 * 1024 * 1024,
+            limit=MAX_MESSAGE_SIZE,
             cleanup_socket=False,
         )
 
@@ -171,13 +151,29 @@ class ApiServer(_ApiTransport):
         log.info("API server listening on %s", self._socket_path)
 
     async def stop(self) -> None:
-        """Shut down the server and clean up the socket."""
+        """Remove the socket, join all clients, and release callback ownership."""
         try:
             self._claim.release()
         finally:
-            await super().stop()
+            if self._server is not None:
+                self._server.close()
+                # Closing would wait for clients that no longer read their events.
+                self._server.abort_clients()
+                await self._cancel_clients()
+                await self._server.wait_closed()
+                self._server = None
+            self._detach_events()
 
         log.info("API server stopped")
+
+    def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if self._server is None or not self._server.is_serving():
+            writer.close()
+            return
+        task = asyncio.create_task(self._handle_client(reader, writer))
+        self._clients.add(task)
+        task.add_done_callback(self._clients.discard)
+        task.add_done_callback(lambda _: writer.close())
 
     async def _handle_client(
         self,
@@ -286,15 +282,24 @@ class WebServer(_ApiTransport):
         self._allowed_origins = allowed_origins
         self._static_dir = static_dir or resolve_static_dir()
         self._start_time = time.monotonic()
+        self._server: Server | None = None
 
     async def start(self) -> None:
         """Start the TCP server and wire event broadcasting."""
         if self._server is not None:
             return
-        self._server = await asyncio.start_server(
-            lambda reader, writer: self._accept(reader, writer, self._handle_connection),
+        self._server = await serve(
+            self._handle_websocket,
             self._host,
             self._port,
+            process_request=self._process_request,
+            max_size=MAX_MESSAGE_SIZE,
+            open_timeout=30,
+            # LED frames and events are small and frequent.
+            compression=None,
+            # A subscriber that vanishes is noticed when its events back up.
+            ping_interval=None,
+            server_header=None,
         )
 
         self._attach_events()
@@ -303,96 +308,59 @@ class WebServer(_ApiTransport):
         log.info("Web UI at http://%s:%d", self._host, self._port)
 
     async def stop(self) -> None:
-        """Shut down the TCP server."""
-        await super().stop()
+        """Close WebSockets, join all clients, and release callback ownership."""
+        if self._server is not None:
+            open_connections = self._server.connections
+            self._server.close()
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(_CLOSE_GRACE_SECONDS):
+                    for connection in open_connections:
+                        await connection.wait_closed()
+            # The rest stopped reading or never completed a request.
+            self._server.server.abort_clients()
+            await self._cancel_clients()
+            await self._server.wait_closed()
+            self._server = None
+        self._detach_events()
 
-    # ── HTTP ──────────────────────────────────────────────────────────────
+    def _process_request(self, _connection: ServerConnection, request: Request) -> Response | None:
+        """Answer HTTP requests; return None to let a WebSocket handshake proceed."""
+        path = request.path.split("?", 1)[0]
+        if path == "/ws" and "Upgrade" in request.headers:
+            if websocket_origin_allowed(request.headers, self._host, self._allowed_origins):
+                return None
+            return http_response(403, b"Open the dashboard on this server to control devices.")
+        if request.method == "GET":
+            return serve_static(path, self._static_dir)
+        if request.method == "OPTIONS":
+            return http_response(204, b"")
+        return http_response(405, b"Method Not Allowed")
 
-    async def _handle_connection(
-        self,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
-    ) -> None:
-        """Handle one TCP connection — either HTTP or WebSocket upgrade."""
-        try:
-            request = await asyncio.wait_for(parse_request(reader), timeout=30.0)
-            if request is None:
-                return
+    async def _handle_websocket(self, websocket: ServerConnection) -> None:
+        """WebSocket message loop with the same commands as the Unix socket API."""
+        task = asyncio.current_task()
+        assert task is not None
+        self._clients.add(task)
+        task.add_done_callback(self._clients.discard)
+        log.info("WebSocket client connected")
 
-            if request.is_websocket_upgrade and request.path == "/ws":
-                if not websocket_origin_allowed(request, self._host, self._allowed_origins):
-                    writer.write(
-                        http_response(403, b"Open the dashboard on this server to control devices.")
-                    )
-                    await writer.drain()
-                    return
-                log.info("WebSocket client connected")
-                writer.write(ws_upgrade_response(request.ws_key))
-                await writer.drain()
-                await self._handle_websocket(reader, writer)
-                log.info("WebSocket client disconnected")
-            elif request.method == "GET":
-                writer.write(serve_static(request.path, self._static_dir))
-                await writer.drain()
-            elif request.method == "OPTIONS":
-                writer.write(http_response(204, b""))
-                await writer.drain()
-            else:
-                writer.write(http_response(405, b"Method Not Allowed"))
-                await writer.drain()
-        except (TimeoutError, ConnectionResetError, BrokenPipeError):
-            pass
-        except Exception:
-            log.warning("Web server connection error", exc_info=True)
-        finally:
-            writer.close()
-            with contextlib.suppress(Exception):
-                await writer.wait_closed()
-
-    # ── WebSocket ─────────────────────────────────────────────────────────
-
-    async def _handle_websocket(
-        self,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
-    ) -> None:
-        """WebSocket message loop — same NDJSON protocol as the Unix socket API."""
         event_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=1024)
         sub_id: int | None = None
-        event_task = asyncio.create_task(self._ws_event_writer(writer, event_queue))
+        event_task = asyncio.create_task(self._ws_event_writer(websocket, event_queue))
 
         try:
-            while True:
-                result = await read_frame(reader)
-                if result is None:
-                    break
-
-                opcode, payload = result
-
-                if opcode == WSOpcode.CLOSE:
-                    writer.write(build_frame(WSOpcode.CLOSE, b""))
-                    await writer.drain()
-                    break
-
-                if opcode == WSOpcode.PING:
-                    writer.write(build_frame(WSOpcode.PONG, payload))
-                    await writer.drain()
+            async for message in websocket:
+                if isinstance(message, bytes):
+                    self._handle_binary_frame(message)
                     continue
-
-                if opcode == WSOpcode.TEXT:
-                    response, new_sub_id = await self._handle_json_async(
-                        payload, event_queue, sub_id
-                    )
-                    if new_sub_id is not None:
-                        sub_id = new_sub_id
-                    if response:
-                        self._ws_send(writer, response)
-                        await writer.drain()
-
-                elif opcode == WSOpcode.BINARY:
-                    self._handle_binary_frame(payload)
-
-        except (asyncio.IncompleteReadError, ConnectionResetError, BrokenPipeError):
+                response, new_sub_id = await self._handle_json_async(
+                    message.encode(), event_queue, sub_id
+                )
+                if new_sub_id is not None:
+                    sub_id = new_sub_id
+                if response:
+                    await self._ws_send(websocket, response)
+        except ConnectionClosed:
             pass
         finally:
             event_task.cancel()
@@ -400,25 +368,23 @@ class WebServer(_ApiTransport):
                 await event_task
             if sub_id is not None:
                 self._broadcaster.unsubscribe(sub_id)
+            log.info("WebSocket client disconnected")
 
-    def _ws_send(self, writer: asyncio.StreamWriter, msg: dict[str, Any]) -> None:
-        data = json.dumps(msg, separators=(",", ":")).encode()
-        writer.write(build_frame(WSOpcode.TEXT, data))
+    async def _ws_send(self, websocket: ServerConnection, msg: dict[str, Any]) -> None:
+        await websocket.send(json.dumps(msg, separators=(",", ":")))
 
     async def _ws_event_writer(
         self,
-        writer: asyncio.StreamWriter,
+        websocket: ServerConnection,
         queue: asyncio.Queue[dict[str, Any]],
     ) -> None:
-        """Drain event queue and send as WebSocket text frames."""
+        """Drain event queue and send as WebSocket text messages."""
         try:
             while True:
-                event = await queue.get()
-                self._ws_send(writer, event)
-                await writer.drain()
+                await self._ws_send(websocket, await queue.get())
         except asyncio.QueueShutDown:
-            self._ws_send(writer, _OVERFLOW_ERROR)
-            writer.write(build_frame(WSOpcode.CLOSE, _WS_OVERFLOW_CLOSE))
-            writer.close()
-        except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
+            with contextlib.suppress(ConnectionClosed):
+                await self._ws_send(websocket, _OVERFLOW_ERROR)
+                await websocket.close(CloseCode.POLICY_VIOLATION, "event queue overflowed")
+        except ConnectionClosed:
             pass

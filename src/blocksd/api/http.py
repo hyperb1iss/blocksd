@@ -1,23 +1,18 @@
-"""Minimal HTTP/1.1 server — static file serving and WebSocket upgrade.
-
-Not a general-purpose HTTP server. Handles exactly what blocksd needs: serve the
-built SPA from a static directory (with SPA fallback) and upgrade ``/ws`` to WebSocket.
-"""
+"""Dashboard files and browser origin checks for the web server."""
 
 from __future__ import annotations
 
-import base64
-import hashlib
+from http import HTTPStatus
 from ipaddress import ip_address
 from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-if TYPE_CHECKING:
-    import asyncio
-    from pathlib import Path
+from websockets.datastructures import Headers, MultipleValuesError
+from websockets.http11 import Response
 
-WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+if TYPE_CHECKING:
+    from pathlib import Path
 
 MIME_TYPES: dict[str, str] = {
     ".html": "text/html; charset=utf-8",
@@ -36,71 +31,9 @@ MIME_TYPES: dict[str, str] = {
     ".wasm": "application/wasm",
 }
 
-CORS_HEADERS = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\n"
-
-
-class HttpRequest:
-    """Parsed HTTP/1.1 request — method, path, and headers."""
-
-    __slots__ = ("headers", "method", "path")
-
-    def __init__(self, method: str, path: str, headers: dict[str, str]) -> None:
-        self.method = method
-        self.path = path
-        self.headers = headers
-
-    @property
-    def is_websocket_upgrade(self) -> bool:
-        return (
-            self.headers.get("upgrade", "").lower() == "websocket"
-            and "upgrade" in self.headers.get("connection", "").lower()
-        )
-
-    @property
-    def ws_key(self) -> str:
-        return self.headers.get("sec-websocket-key", "")
-
-
-async def parse_request(reader: asyncio.StreamReader) -> HttpRequest | None:
-    """Parse an HTTP/1.1 request line + headers. Returns None on EOF."""
-    line = await reader.readline()
-    if not line:
-        return None
-
-    parts = line.decode("latin-1").strip().split(" ", 2)
-    if len(parts) < 2:
-        return None
-
-    method, raw_path = parts[0], parts[1]
-    path = raw_path.split("?", 1)[0]  # strip query string
-
-    headers: dict[str, str] = {}
-    while True:
-        hdr = await reader.readline()
-        if hdr in (b"\r\n", b"\n", b""):
-            break
-        decoded = hdr.decode("latin-1").strip()
-        if ":" in decoded:
-            k, _, v = decoded.partition(":")
-            headers[k.strip().lower()] = v.strip()
-
-    return HttpRequest(method, path, headers)
-
-
-def ws_upgrade_response(key: str) -> bytes:
-    """Build the 101 Switching Protocols response for WebSocket upgrade."""
-    accept = base64.b64encode(hashlib.sha1((key + WS_MAGIC).encode()).digest()).decode()
-    return (
-        "HTTP/1.1 101 Switching Protocols\r\n"
-        "Upgrade: websocket\r\n"
-        "Connection: Upgrade\r\n"
-        f"Sec-WebSocket-Accept: {accept}\r\n"
-        "\r\n"
-    ).encode()
-
 
 def websocket_origin_allowed(
-    request: HttpRequest, bound_host: str, allowed_origins: tuple[str, ...] = ()
+    headers: Headers, bound_host: str, allowed_origins: tuple[str, ...] = ()
 ) -> bool:
     """Keep browser device writes on the dashboard's own origin.
 
@@ -108,14 +41,17 @@ def websocket_origin_allowed(
     trusted as they are. Other browser hosts must be IP literals, localhost,
     or the configured hostname to prevent DNS rebinding.
     """
-    origin = request.headers.get("origin")
+    try:
+        origin, host = headers.get("Origin"), headers.get("Host", "")
+    except MultipleValuesError:
+        return False
     if origin is None or origin in allowed_origins:
         return True
     try:
         parsed = urlsplit(origin)
         if (
             parsed.scheme not in {"http", "https"}
-            or parsed.netloc.lower() != request.headers.get("host", "").lower()
+            or parsed.netloc.lower() != host.lower()
             or parsed.username is not None
             or parsed.password is not None
             or parsed.path
@@ -145,23 +81,18 @@ def http_response(
     status: int,
     body: bytes,
     content_type: str = "text/plain; charset=utf-8",
-) -> bytes:
-    """Build a minimal HTTP/1.1 response with CORS headers."""
-    reason = {
-        200: "OK",
-        204: "No Content",
-        403: "Forbidden",
-        404: "Not Found",
-        405: "Method Not Allowed",
-    }.get(status, "Error")
-    return (
-        f"HTTP/1.1 {status} {reason}\r\n"
-        f"Content-Type: {content_type}\r\n"
-        f"Content-Length: {len(body)}\r\n"
-        f"{CORS_HEADERS}"
-        "Connection: close\r\n"
-        "\r\n"
-    ).encode() + body
+) -> Response:
+    """Build a complete HTTP response that any origin may read."""
+    headers = Headers(
+        {
+            "Content-Type": content_type,
+            "Content-Length": str(len(body)),
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "*",
+            "Connection": "close",
+        }
+    )
+    return Response(status, HTTPStatus(status).phrase, headers, body)
 
 
 _NOT_BUILT_HTML = (
@@ -171,7 +102,7 @@ _NOT_BUILT_HTML = (
 )
 
 
-def serve_static(path: str, static_dir: Path) -> bytes:
+def serve_static(path: str, static_dir: Path) -> Response:
     """Serve a file from *static_dir* with SPA fallback to ``index.html``."""
     # Reject Windows drives, network paths, and streams before filesystem resolution.
     if "\\" in path or ":" in path or PureWindowsPath(path).drive:
