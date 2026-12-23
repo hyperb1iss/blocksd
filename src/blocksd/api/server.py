@@ -11,8 +11,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import os
-import stat
 import struct
 import sys
 import time
@@ -32,6 +30,7 @@ from blocksd.api.protocol import (
     BINARY_MAGIC,
     encode_json,
 )
+from blocksd.api.unix_socket import UnixSocketClaim
 from blocksd.api.websocket import WSOpcode, build_frame, read_frame
 from blocksd.paths import default_socket_path
 from blocksd.web import resolve_static_dir
@@ -146,53 +145,23 @@ class ApiServer(_ApiTransport):
     ) -> None:
         super().__init__(manager, presets=presets, web_url=web_url)
         self._socket_path = socket_path or default_socket_path()
-        self._private_runtime = socket_path is None and sys.platform == "darwin"
+        self._claim = UnixSocketClaim(
+            self._socket_path,
+            private_directory=socket_path is None and sys.platform == "darwin",
+        )
         self._start_time = time.monotonic()
         self._client_count = 0
-        self._socket_identity: tuple[int, int] | None = None
 
     async def start(self) -> None:
         """Bind the socket and start accepting connections."""
-        if sys.platform == "win32":
-            raise OSError("The Unix socket API is unavailable on Windows; use the WebSocket API.")
         if self._server is not None:
             return
-        # Ensure socket directory exists
-        self._socket_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if self._private_runtime:
-            directory = self._socket_path.parent.lstat()
-            if (
-                not stat.S_ISDIR(directory.st_mode)
-                or directory.st_uid != os.getuid()
-                or stat.S_IMODE(directory.st_mode) & 0o077
-            ):
-                raise PermissionError(
-                    f"Socket directory must be private and owned by this user: {self._socket_path.parent}"
-                )
-
-        # Only reclaim an actual socket whose previous listener is gone.
-        if self._socket_path.exists():
-            if not stat.S_ISSOCK(self._socket_path.lstat().st_mode):
-                raise FileExistsError(f"API socket path is not a socket: {self._socket_path}")
-            try:
-                _, writer = await asyncio.open_unix_connection(str(self._socket_path))
-            except ConnectionRefusedError:
-                self._socket_path.unlink()
-            else:
-                writer.close()
-                await writer.wait_closed()
-                raise FileExistsError(f"API socket is already active: {self._socket_path}")
-
         self._server = await asyncio.start_unix_server(
             lambda reader, writer: self._accept(reader, writer, self._handle_client),
-            path=str(self._socket_path),
+            sock=self._claim.acquire(),
             limit=2 * 1024 * 1024,
+            cleanup_socket=False,
         )
-
-        socket_stat = self._socket_path.stat()
-        self._socket_identity = (socket_stat.st_dev, socket_stat.st_ino)
-        # Set socket permissions
-        os.chmod(self._socket_path, 0o660)
 
         # Wire up event broadcasting
         self._attach_events()
@@ -202,14 +171,10 @@ class ApiServer(_ApiTransport):
 
     async def stop(self) -> None:
         """Shut down the server and clean up the socket."""
-        await super().stop()
-
-        if self._socket_identity is not None:
-            with contextlib.suppress(FileNotFoundError):
-                socket_stat = self._socket_path.lstat()
-                if (socket_stat.st_dev, socket_stat.st_ino) == self._socket_identity:
-                    self._socket_path.unlink()
-            self._socket_identity = None
+        try:
+            self._claim.release()
+        finally:
+            await super().stop()
 
         log.info("API server stopped")
 

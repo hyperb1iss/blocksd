@@ -1,11 +1,11 @@
 """Platform defaults and isolation of the macOS local socket."""
 
-# Expected socket addresses, never used as test write targets.
+# Expected socket addresses and short private test directories.
 # ruff: noqa: S108
 
 import os
+import tempfile
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
 
@@ -86,15 +86,17 @@ async def test_macos_rejects_unsafe_default_socket_directory(monkeypatch, tmp_pa
     assert not (directory / "api.sock").exists()
 
 
-async def test_macos_private_runtime_is_created(monkeypatch, tmp_path):
+async def test_macos_private_runtime_is_created(monkeypatch):
     monkeypatch.setattr(paths.sys, "platform", "darwin")
-    directory = tmp_path / "runtime"
-    monkeypatch.setattr(server, "default_socket_path", lambda: directory / "api.sock")
-    # Stop before binding: the long pytest temp path is not a valid socket address.
-    bind = Mock(side_effect=RuntimeError("reached bind"))
-    monkeypatch.setattr(server.asyncio, "start_unix_server", bind)
-    api = server.ApiServer(TopologyManager())
-    with pytest.raises(RuntimeError, match="reached bind"):
+    # The long pytest temp path is not a valid socket address.
+    with tempfile.TemporaryDirectory(prefix="blocksd-", dir="/tmp") as root:
+        directory = Path(root) / "runtime"
+        monkeypatch.setattr(server, "default_socket_path", lambda: directory / "api.sock")
+        api = server.ApiServer(TopologyManager())
         await api.start()
-    assert directory.stat().st_mode & 0o777 == 0o700
-    assert directory.stat().st_uid == os.getuid()
+        try:
+            assert (directory / "api.sock").is_socket()
+            assert directory.stat().st_mode & 0o777 == 0o700
+            assert directory.stat().st_uid == os.getuid()
+        finally:
+            await api.stop()

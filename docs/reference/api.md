@@ -12,6 +12,9 @@ Low-latency local IPC. This is the preferred method for local integrations.
 - Linux fallback path: `/tmp/blocksd/blocksd.sock`
 - macOS path: `/tmp/blocksd-<uid>/blocksd.sock`, using the current user's numeric ID
 - Permissions: directory `0700`, socket `0660`
+- Ownership: one daemon per path. The daemon holds an advisory lock on `blocksd.sock.lock` beside the socket while it runs, and a second daemon exits with "API socket is already active". The empty lock file stays after shutdown; leave it in place
+
+A daemon replaces a socket left by a crash. It never removes a live socket, a file that is not a socket, or a path it has no permission to inspect.
 
 ### WebSocket
 
