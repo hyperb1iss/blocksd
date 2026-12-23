@@ -2,6 +2,8 @@
 
 An optional Linux tray icon that shows whether blocksd is running and which devices are connected. It talks to the running daemon and never opens a MIDI port, so closing it leaves your devices connected.
 
+![The tray menu on GNOME with a LUMI Keys Block and a Lightpad Block M connected](/tray.png)
+
 ## Install
 
 The tray is an extra. A plain `blocksd` install does not include it.
