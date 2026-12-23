@@ -13,7 +13,7 @@ from blocksd.protocol.constants import (
     MASTER_PING_INTERVAL_S,
 )
 from blocksd.topology.detector import MidiPortPair, scan_for_blocks
-from blocksd.topology.device_group import DeviceGroup
+from blocksd.topology.device_group import DeviceGroup, GroupState
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -103,30 +103,31 @@ class TopologyManager:
 
     def get_config(self, uid: int) -> dict[int, ConfigValue]:
         """Get all known config values for a device."""
-        group = self._settings_group(uid)
+        group = self._answering_group(uid)
         return group.get_config(uid) if group else {}
 
     def config_complete(self, uid: int) -> bool:
         """Whether get_config returns the device's whole active settings list."""
-        group = self._settings_group(uid)
+        group = self._answering_group(uid)
         return group is not None and group.config_complete(uid)
 
-    def _settings_group(self, uid: int) -> DeviceGroup | None:
-        """Choose one connection to answer for a device's settings.
+    def set_config(self, uid: int, item: int, value: int) -> bool:
+        """Set a config value on a device."""
+        group = self._answering_group(uid)
+        return group is not None and group.set_config(uid, item, value)
+
+    def request_config_sync(self, uid: int) -> bool:
+        """Request fresh settings through the group that owns the device."""
+        group = self._answering_group(uid)
+        return group is not None and group.request_config_sync(uid)
+
+    def _answering_group(self, uid: int) -> DeviceGroup | None:
+        """Choose the one connection that reads and writes a device's settings.
 
         A Block on its own USB cable can also be listed by the Block it is
         joined to, and each connection receives its own settings list.
         """
-        reporting = [g for g in self.groups if g.get_config(uid) or g.config_complete(uid)]
-        return max(reporting, key=lambda group: group.config_complete(uid), default=None)
-
-    def set_config(self, uid: int, item: int, value: int) -> bool:
-        """Set a config value on a device."""
-        return any(entry.group.set_config(uid, item, value) for entry in self._groups.values())
-
-    def request_config_sync(self, uid: int) -> bool:
-        """Request fresh settings through the group that owns the device."""
-        return any(entry.group.request_config_sync(uid) for entry in self._groups.values())
+        return next((group for group in self.groups if group.is_answering(uid)), None)
 
     def program_group(self, uid: int) -> DeviceGroup:
         """Resolve the live owner of a program operation."""
@@ -155,13 +156,14 @@ class TopologyManager:
         # Release disappeared endpoints before opening newly discovered devices.
         await asyncio.gather(*retiring, return_exceptions=True)
 
-        # Add groups for newly detected ports
+        # Open newly detected ports, and reopen those whose group gave up
         for pair in detected:
-            if pair.key not in self._groups:
+            if pair.key not in self._tasks:
                 self._add_group(pair)
 
     def _add_group(self, pair: MidiPortPair) -> None:
-        """Create a DeviceGroup for a newly detected MIDI port pair."""
+        """Create a DeviceGroup for a detected MIDI port pair."""
+        failed = self._groups.get(pair.key)
         loop = asyncio.get_event_loop()
         try:
             conn = open_connection(
@@ -172,13 +174,19 @@ class TopologyManager:
                 endpoint_ids=pair.endpoint_ids,
             )
         except Exception:
-            log.exception("Failed to open MIDI ports for %s", pair.name)
+            log.log(
+                logging.DEBUG if failed else logging.ERROR,
+                "Failed to open MIDI ports for %s",
+                pair.name,
+                exc_info=True,
+            )
             return
 
         group = DeviceGroup(
             conn,
             master_ping_interval=self._master_ping_interval,
             dna_ping_interval=self._dna_ping_interval,
+            replaces=failed.group if failed else None,
         )
         group.on_device_added = self.on_device_added
         group.on_device_removed = self.on_device_removed
@@ -195,13 +203,15 @@ class TopologyManager:
 
         self._groups[pair.key] = _GroupEntry(group, pair)
         self._tasks[pair.key] = task
-        log.info("Created device group for %s", pair.name)
+        log.log(logging.DEBUG if failed else logging.INFO, "Created device group for %s", pair.name)
 
     def _remove_group(self, key: str) -> None:
         """Cancel and clean up a device group."""
+        entry = self._groups.pop(key, None)
         if task := self._tasks.pop(key, None):
             task.cancel()
-        entry = self._groups.pop(key, None)
+        elif entry:
+            entry.group.remove_all_devices()
         log.info("Removed device group for %s", entry.pair.name if entry else key)
 
     def _on_group_done(self, key: str, task: asyncio.Task[None]) -> None:
@@ -209,8 +219,13 @@ class TopologyManager:
         self._running_tasks.discard(task)
         # A disconnected port may already have a replacement group by this point.
         if self._tasks.get(key) is task:
-            self._groups.pop(key, None)
             self._tasks.pop(key, None)
+            entry = self._groups.get(key)
+            # A group that gave up keeps its silent devices listed until the port
+            # is reopened or disappears.
+            if entry and entry.group.state is GroupState.FAILED:
+                return
+            self._groups.pop(key, None)
         if task.cancelled():
             return
         if error := task.exception():
@@ -227,6 +242,8 @@ class TopologyManager:
             task.cancel()
         tasks = list(self._running_tasks)
         await asyncio.gather(*tasks, return_exceptions=True)
+        for group in self.groups:
+            group.remove_all_devices()  # only groups that gave up are still here
         self._groups.clear()
         self._tasks.clear()
         self._running_tasks.clear()

@@ -14,7 +14,8 @@ import pytest
 from blocksd.api.server import ApiServer
 from blocksd.protocol.constants import BitSize, DeviceCommand, MessageFromHost
 from blocksd.protocol.packing import Packed7BitReader
-from blocksd.topology import device_group
+from blocksd.topology import device_group, manager as manager_module
+from blocksd.topology.detector import MidiPortPair
 from blocksd.topology.device_group import (
     API_PING_TIMEOUT,
     MAX_TOPOLOGY_REQUESTS,
@@ -29,6 +30,7 @@ from tests.topology.test_device_group import (
     _build_serial_response,
     _build_topology_packet,
 )
+from tests.topology.test_timing import AnsweringTransport
 
 KEYBOARD = "LKB0000000000001"
 LIGHTPAD = "LPM0000000000002"
@@ -238,8 +240,107 @@ def test_a_silent_device_is_reported_removed_when_it_leaves(rig: Rig, unplugged:
         rig.group._process_message(_build_topology_packet([KEYBOARD]))
         assert rig.request("discover") == {KEYBOARD: True}
     else:
-        rig.group._remove_all_devices()
+        rig.group.remove_all_devices()
         assert rig.request("discover") == {}
 
     removed = [event["uid"] for event in rig.drain("device")]
     assert removed.count(lightpad) == 1
+
+
+def test_a_block_that_still_answers_keeps_its_connection(rig: Rig) -> None:
+    rig.advance(5)
+    rig.answering.remove(LIGHTPAD)
+    rig.topology_answers = False
+    rig.advance(API_PING_TIMEOUT + 60)
+
+    assert rig.group.state is GroupState.RUNNING
+    assert rig.request("discover") == {KEYBOARD: True, LIGHTPAD: False}
+    rig.commands.clear()
+    rig.advance(1)
+    assert (KEYBOARD, DeviceCommand.PING) in rig.commands
+
+    # It keeps asking, so the group learns what is attached once somebody answers.
+    rig.topology_answers = True
+    rig.answering.add(LIGHTPAD)
+    rig.advance(3)
+    assert rig.request("discover") == {KEYBOARD: True, LIGHTPAD: True}
+
+
+class SilencedTransport(AnsweringTransport):
+    """Two healthy Blocks until the clock reaches *silent_from*, then nothing."""
+
+    def __init__(self, clock: SimpleNamespace, silent_from: float, duration: float = 600) -> None:
+        super().__init__(clock, duration)
+        self.silent_from = silent_from
+
+    def send(self, data: bytes) -> bool:
+        return True if self.clock.now >= self.silent_from else super().send(data)
+
+
+async def test_a_dead_port_is_reopened_quietly_and_its_blocks_stay_listed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(device_group, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    ports = [MidiPortPair(0, 0, "Clocked BLOCK")]
+    opened: list[SilencedTransport] = []
+    silent_from = 1010.0
+
+    def open_port(*_args: Any, **_kwargs: Any) -> SilencedTransport:
+        opened.append(SilencedTransport(clock, silent_from))
+        return opened[-1]
+
+    monkeypatch.setattr(manager_module, "open_connection", open_port)
+    monkeypatch.setattr(manager_module, "scan_for_blocks", lambda: ports)
+    manager = TopologyManager()
+    events: list[tuple[str, str]] = []
+    manager.on_device_added.append(lambda dev: events.append(("added", dev.serial)))
+    manager.on_device_removed.append(lambda dev: events.append(("removed", dev.serial)))
+
+    async def scan_until_the_group_ends() -> None:
+        await manager._scan_cycle()
+        await asyncio.gather(*manager._running_tasks)
+        await asyncio.sleep(0)
+
+    def reports_of_a_dead_port() -> int:
+        return caplog.text.count("No reply from Clocked BLOCK")
+
+    def listed() -> dict[str, bool]:
+        return {device.serial: device.ready for device in manager.devices}
+
+    await scan_until_the_group_ends()
+    assert sorted(events) == [(kind, s) for kind in ("added", "removed") for s in SERIALS]
+    assert reports_of_a_dead_port() == 1
+
+    caplog.clear()
+    events.clear()
+    for _ in range(5):
+        await scan_until_the_group_ends()
+        assert listed() == dict.fromkeys(SERIALS, False)
+    assert len(opened) == 6 and not any(transport.is_open for transport in opened)
+    assert caplog.records == [] and events == []
+
+    # It answers for ten seconds, and going silent again is news again.
+    silent_from = clock.now + 10
+    await scan_until_the_group_ends()
+    assert sorted(events) == [(kind, s) for kind in ("added", "removed") for s in SERIALS]
+    assert reports_of_a_dead_port() == 1
+
+    events.clear()
+    ports.clear()
+    await manager._scan_cycle()
+    assert listed() == {}
+    assert sorted(events) == [("removed", serial) for serial in SERIALS]
+
+
+async def test_shutdown_reports_the_blocks_of_a_dead_port(rig: Rig) -> None:
+    rig.advance(5)
+    rig.answering.clear()
+    rig.topology_answers = False
+    rig.advance(API_PING_TIMEOUT + MAX_TOPOLOGY_REQUESTS + 2)
+    assert rig.group.state is GroupState.FAILED
+    rig.drain("device")
+
+    await rig.manager._shutdown()
+    assert len(rig.drain("device")) == len(SERIALS)

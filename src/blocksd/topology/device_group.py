@@ -105,12 +105,16 @@ class DeviceGroup:
         *,
         master_ping_interval: float = MASTER_PING_INTERVAL_S,
         dna_ping_interval: float = DNA_PING_INTERVAL_S,
+        replaces: DeviceGroup | None = None,
     ) -> None:
+        """Take over a port, along with the silent devices a failed group left listed."""
         self.conn = conn
         self._master_ping_interval = master_ping_interval
         self._dna_ping_interval = dna_ping_interval
         self.state = GroupState.REQUESTING_SERIAL
-        self.topology = Topology()
+        self.topology = replaces.topology if replaces else Topology()
+        # A dead port fails again every few seconds, so only its first failure is news.
+        self._failure_level = logging.DEBUG if replaces else logging.WARNING
         self.master_uid: int = 0
         self.master_serial: str = ""
 
@@ -172,7 +176,8 @@ class DeviceGroup:
         except asyncio.CancelledError:
             pass
         finally:
-            self._remove_all_devices()
+            if self.state is not GroupState.FAILED:
+                self.remove_all_devices()
             self.conn.close()
 
     # ── Packet processing ─────────────────────────────────────────────────
@@ -222,7 +227,7 @@ class DeviceGroup:
     def _tick_serial(self, now: float) -> None:
         if now - self._serial_start_time > SERIAL_TIMEOUT:
             # Serial optional — proceed without it
-            log.warning("Serial timeout, proceeding without master serial")
+            log.log(self._failure_level, "Serial timeout, proceeding without master serial")
             self.state = GroupState.REQUESTING_TOPOLOGY
             return
         if now - self._last_serial_request > SERIAL_REQUEST_INTERVAL:
@@ -233,17 +238,28 @@ class DeviceGroup:
 
         _schedule_topology_request() clears _last_topology_received, so after a
         device timeout this asks again at once. If no request is answered, the
-        group ends and the next scan opens the port afresh, as the C++ host does
-        through failedToGetTopology.
+        group fails and the next scan opens the port afresh, as the C++ host does
+        through failedToGetTopology. Unlike that host, it keeps a connection on
+        which some device still answers, and goes on asking there.
         """
         if now - self._last_topology_request <= TOPOLOGY_REQUEST_INTERVAL:
             return
-        if self._topology_requests_sent < MAX_TOPOLOGY_REQUESTS:
-            if now - self._last_topology_received > TOPOLOGY_TIMEOUT:
-                self._send_topology_request()
-        elif self._last_topology_received == 0.0:
-            log.error("Failed to get topology from %s", self.conn.name)
-            self.state = GroupState.FAILED
+        unanswered = self._last_topology_received == 0.0
+        if unanswered and self._topology_requests_sent >= MAX_TOPOLOGY_REQUESTS:
+            if not self._pings:
+                log.log(
+                    self._failure_level,
+                    "No reply from %s; reopening the port until it answers",
+                    self.conn.name,
+                )
+                self.state = GroupState.FAILED
+                return
+            self._topology_requests_sent = 0
+        if (
+            now - self._last_topology_received > TOPOLOGY_TIMEOUT
+            and self._topology_requests_sent < MAX_TOPOLOGY_REQUESTS
+        ):
+            self._send_topology_request()
 
     def _tick_running(self, now: float) -> None:
         self._keep_topology_current(now)
@@ -524,6 +540,10 @@ class DeviceGroup:
 
     # ── Config management ────────────────────────────────────────────────
 
+    def is_answering(self, uid: int) -> bool:
+        """Whether commands sent on this connection can reach a device."""
+        return uid in self._pings
+
     def get_config(self, uid: int) -> dict[int, ConfigValue]:
         """Get all known config values for a device."""
         return dict(self._config.get(uid, {}))
@@ -618,7 +638,8 @@ class DeviceGroup:
                 for cb in self.on_device_removed:
                     cb(dev)
 
-    def _remove_all_devices(self) -> None:
+    def remove_all_devices(self) -> None:
+        """Report every listed device as removed, whether or not it was answering."""
         self._announce_departures()
         for uid in list(self._devices):
             self._remove_device(uid)
@@ -701,6 +722,7 @@ class DeviceGroup:
 
         self._update_device_list()
         self._rebuild_topology()
+        self._failure_level = logging.WARNING
 
         if first_topology:
             self.state = GroupState.RUNNING

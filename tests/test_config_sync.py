@@ -342,31 +342,37 @@ def test_a_damaged_packet_keeps_its_list_from_counting_as_complete(connected, pr
     assert manager.config_complete(device.uid), "a finished list is not affected"
 
 
-def test_completion_describes_the_settings_that_are_returned(connected, presets):
+def test_one_connection_reads_and_writes_a_devices_settings(connected, presets):
     """A Block on USB can also be listed by the Block it is joined to."""
     manager, first, _connection, device = connected
-    second = DeviceGroup(MockMidiConnection())
+    other_connection = MockMidiConnection()
+    second = DeviceGroup(other_connection)
     second.state = GroupState.REQUESTING_TOPOLOGY
     second._process_message(
         _build_topology_packet(["LPM0000000000002", device.serial], [(0, 0, 1, 0)])
     )
     second.on_packet_ack(1, 0)
     manager._groups["lightpad"] = Mock(group=second)
-    everything = {setting[0] for setting in LUMI_LIST}
 
-    def start(group, index):
+    def report(group, index, settings):
         group.on_config_factory_sync_reset(index)
-        group.on_config_update(index, *LUMI_LIST[0])
-
-    def finish(group, index):
-        for setting in LUMI_LIST[1:]:
+        for setting in settings:
             group.on_config_update(index, *setting)
-        group.on_config_factory_sync_end(index)
 
-    start(first, device.topology_index)
-    start(second, 1)
-    assert not manager.config_complete(device.uid)
-    finish(second, 1)
-    assert manager.config_complete(device.uid)
-    assert set(manager.get_config(device.uid)) == everything
-    assert {v.item for v in presets.save(device.uid, "whole").values} == everything
+    report(first, device.topology_index, LUMI_LIST[:1])
+    report(second, 1, LUMI_LIST)
+    second.on_config_factory_sync_end(1)
+    assert not manager.config_complete(device.uid), "the other connection's list may be old"
+    with pytest.raises(ValueError, match="not finished reporting"):
+        presets.save(device.uid, "partial")
+
+    other_connection.sent.clear()
+    item, _value, low, _high = LUMI_LIST[0]
+    assert manager.set_config(device.uid, item, low)
+    assert manager.request_config_sync(device.uid)
+    assert other_connection.sent == []
+
+    report(first, device.topology_index, LUMI_LIST)
+    first.on_config_factory_sync_end(device.topology_index)
+    saved = presets.save(device.uid, "whole").values
+    assert {value.item for value in saved} == {setting[0] for setting in LUMI_LIST}

@@ -96,9 +96,9 @@ The daemon should idle near 0% CPU when devices are connected and stable. High C
 
 ## A Block Is Listed but Not Answering
 
-**Symptom**: `blocksd status` or the dashboard shows a Block as not answering, and commands to it fail.
+**Symptom**: `blocksd status` shows a Block as not answering, and commands to it fail.
 
-The Block is attached but has not replied for at least 6 seconds. The daemon keeps trying, and the Block works again as soon as it answers. When a Block on USB answers nothing at all, the daemon closes the connection and opens it again, which takes 10 to 15 seconds.
+The Block is attached but has not replied for at least 6 seconds. The daemon keeps trying, and the Block works again as soon as it answers. When a USB connection answers nothing at all, the daemon closes it and opens it again, which takes 10 to 15 seconds, and repeats that until something answers. The log reports the silence once, not on every attempt.
 
 If it stays silent, disconnect it, turn it off and on again, then reconnect it.
 
