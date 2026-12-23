@@ -34,6 +34,7 @@ class DeviceInfo:
     battery_charging: bool = False
     is_master: bool = False
     master_uid: int = 0
+    ready: bool = False  # answering in API mode; a listed device may not be
 
     @property
     def address(self) -> int:

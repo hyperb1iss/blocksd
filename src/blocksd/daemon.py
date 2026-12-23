@@ -168,12 +168,14 @@ def _on_device_removed(dev: DeviceInfo) -> None:
 
 
 def _on_topology_changed(topo: Topology) -> None:
+    ready = sum(dev.ready for dev in topo.devices)
     log.info(
-        "🔗 Topology: %d devices, %d connections",
+        "🔗 Topology: %d devices (%d ready), %d connections",
         len(topo.devices),
+        ready,
         len(topo.connections),
     )
-    sdnotify.status(f"{len(topo.devices)} device(s) connected")
+    sdnotify.status(f"{ready} of {len(topo.devices)} device(s) ready")
 
 
 def _on_touch(event: TouchEvent) -> None:

@@ -64,6 +64,10 @@ def ui(
             webbrowser.open(url)
 
 
+# A daemon still running from before an upgrade does not report readiness.
+_READINESS = {True: "[green]ready[/]", False: "[red]not ready[/]", None: "unknown"}
+
+
 @app.command()
 def status(
     ctx: typer.Context,
@@ -84,6 +88,7 @@ def status(
     table = Table(title="ROLI Blocks Devices")
     table.add_column("Device", style="cyan")
     table.add_column("Serial")
+    table.add_column("Status")
     table.add_column("Battery", justify="right")
     table.add_column("Firmware")
     for device in devices:
@@ -91,9 +96,15 @@ def status(
         if device["battery_charging"]:
             battery += " charging"
         table.add_row(
-            device["name"], device["serial"], battery, device["firmware_version"] or "unknown"
+            device["name"],
+            device["serial"],
+            _READINESS[device.get("ready")],
+            battery,
+            device["firmware_version"] or "unknown",
         )
     Console().print(table)
+    if any(device.get("ready") is False for device in devices):
+        typer.echo("Not ready: listed, but not answering blocksd. Commands to it will fail.")
     if probe:
         typer.echo(f"DNA connections: {len(response['connections'])}")
 

@@ -40,7 +40,7 @@ WebSocket clients send JSON in text messages and the same 685-byte LED packet in
 2. Send `discover` to get the device list and `uid` values
 3. Use bitmap frames for nonzero grid dimensions; use JSON `key_frame` for `key_count = 24`
 4. Use the binary frame path for Lightpad animation; LUMI key frames use JSON
-5. Retry early frame rejections while the device is still coming up
+5. Write to a device once its record says `ready: true`
 6. Open a second socket for `subscribe` if you also need events
 
 ::: tip
@@ -142,7 +142,8 @@ List all connected devices with capabilities and battery status.
       "key_count": 0,
       "battery_level": 100,
       "battery_charging": false,
-      "firmware_version": null
+      "firmware_version": null,
+      "ready": true
     }
   ],
   "id": "req-2"
@@ -155,8 +156,12 @@ The `uid` is a deterministic 64-bit identifier derived from the device serial. C
 
 Only Lightpad Block and Lightpad Block M advertise nonzero grid dimensions and accept bitmap frames. LUMI advertises `grid_width = 0`, `grid_height = 0`, and `key_count = 24`; use `key_frame` for its key colors. Other recognized devices report `key_count = 0`.
 
+`ready` is `true` while the device is answering the daemon, which is when it can take commands. A device is listed as soon as the block topology includes it, so `ready` is `false` for a moment after it connects. It also turns `false` when a device goes 6 seconds without answering, even if the topology still lists it. Commands to that device fail until it answers again.
+
+To wait for a device, subscribe first and then send `discover`. `device_added` arrives when a device becomes ready, and `topology_changed` arrives whenever any device's `ready` value changes. Releases before this field was added omit it.
+
 ::: warning
-A device can appear in `discover_response` before API mode activation and heap setup finish. Retry rejected writes after discovery settles. An accepted frame can still be waiting for renderer initialisation; request `program_status` to inspect readiness separately.
+`ready` describes the device connection, not the lighting renderer. An accepted frame can still be waiting for renderer initialisation; request `program_status` to inspect that separately.
 :::
 
 ### `frame`
@@ -362,7 +367,7 @@ Browser WebSocket upgrades reject cross-origin requests. Native clients may omit
 
 ### `topology`
 
-Send `{ "type": "topology" }` to receive `topology_response` with `devices` and `connections` arrays. Each connection contains `device1_uid`, `device2_uid`, `port1`, and `port2`. Subscribe to `topology` for `topology_changed` events with the same arrays.
+Send `{ "type": "topology" }` to receive `topology_response` with `devices` and `connections` arrays. Each connection contains `device1_uid`, `device2_uid`, `port1`, and `port2`. Device records have the same fields as in `discover_response`. Subscribe to `topology` for `topology_changed` events with the same arrays. An event is also sent when a device's `ready` value changes. Each event describes one USB connection, so send `discover` or `topology` for the full list when several are attached.
 
 ## Event Stream
 
@@ -381,14 +386,17 @@ Subscribed events are emitted as NDJSON on the Unix socket or JSON text messages
     "grid_height": 15,
     "battery_level": 85,
     "battery_charging": false,
-    "firmware_version": null
+    "firmware_version": null,
+    "ready": true
   }
 }
 ```
 
 ```json
-{ "type": "device_removed", "uid": 42 }
+{ "type": "device_removed", "uid": 42, "reason": "disconnected" }
 ```
+
+`device_added` is sent when a device becomes ready. `device_removed` is sent when it is unplugged or stops answering. A device that stopped answering can still be listed by `discover` with `ready: false`; another `device_added` follows if it recovers.
 
 ### Touch Events
 
@@ -441,7 +449,7 @@ Frame writes are rejected when:
 
 - The `uid` does not exist
 - The payload size is wrong
-- The device has not finished entering API mode or has no heap
+- The device is not `ready`
 - The device does not support the requested bitmap or key surface
 - A key frame targets unsupported or unavailable LUMI firmware
 - A custom program owns the device or a program is being compiled

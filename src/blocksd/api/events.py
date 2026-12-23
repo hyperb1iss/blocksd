@@ -183,6 +183,7 @@ def _device_to_dict(dev: DeviceInfo) -> dict[str, Any]:
         "grid_height": grid_height,
         "key_count": key_count_for_block(dev.block_type),
         "firmware_version": dev.version or None,
+        "ready": dev.ready,
     }
 
 

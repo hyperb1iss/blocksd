@@ -105,6 +105,8 @@ class DeviceGroup:
         self._incoming_connections: list[_IncomingConnection] = []
         self._devices: dict[int, DeviceInfo] = {}  # uid → DeviceInfo
         self._pings: dict[int, PingEntry] = {}  # uid → PingEntry
+        self._listed_at: dict[int, float] = {}  # uid → when a topology first listed it
+        self._silent: set[int] = set()  # UIDs already logged as not answering
         self._end_api_sent: set[int] = set()  # UIDs that received endAPIMode this session
         self._heaps: dict[int, RemoteHeap] = {}  # uid → RemoteHeap
         self._led_programs: dict[int, LEDProgram] = {}
@@ -225,6 +227,7 @@ class DeviceGroup:
             self._send_topology_request()
 
         self._check_api_timeouts(now)
+        self._log_silent_devices(now)
         self._start_api_on_unconnected()
         self._send_pings(now)
         self._flush_heaps(now)
@@ -238,6 +241,11 @@ class DeviceGroup:
 
     def _start_api_on_unconnected(self) -> None:
         """Send beginAPIMode to devices not yet API-connected.
+
+        Repeats on every tick for as long as a device stays listed, as C++
+        startApiModeOnConnectedBlocks does. The first reply is the only sign that
+        a listed device can take commands, and nothing else would prompt one
+        from a device that starts answering without leaving the topology.
 
         endAPIMode is sent exactly ONCE per device per group session to reset
         any stale state from a previous connection. It is never re-sent even
@@ -287,8 +295,31 @@ class DeviceGroup:
         for uid in timed_out:
             dev = self._devices.get(uid)
             log.warning("Ping timeout: device %s", dev.serial if dev else uid)
-            self._remove_device(uid)
-            self._schedule_topology_request()
+            self._drop_api_connection(uid)
+
+    def _drop_api_connection(self, uid: int) -> None:
+        """Forget a device that stopped answering and look for it again.
+
+        The public topology keeps listing it, no longer ready, until the next
+        topology packet says whether it is still attached.
+        """
+        self._remove_device(uid)
+        self._schedule_topology_request()
+        self._notify_topology_changed()
+
+    def _log_silent_devices(self, now: float) -> None:
+        """Log each listed device once when it goes unanswered past the ping timeout."""
+        for uid, dev in self._devices.items():
+            silent_for = now - self._listed_at[uid]
+            if dev.ready or uid in self._silent or silent_for <= API_PING_TIMEOUT:
+                continue
+            self._silent.add(uid)
+            log.warning(
+                "Device %s is in the topology but has not answered for %.0f seconds; "
+                "commands to it will fail until it answers",
+                dev.serial,
+                silent_for,
+            )
 
     def _update_api_ping(self, uid: int) -> None:
         """Record an ACK from a device — marks it as API-connected."""
@@ -303,10 +334,19 @@ class DeviceGroup:
                 # Leave the factory program active until a lighting request arrives.
                 if uid not in self._heaps:
                     self._heaps[uid] = RemoteHeap(heap_size_for_block(dev.block_type))
+                dev.ready = True
+                if uid in self._silent:
+                    self._silent.remove(uid)
+                    log.info(
+                        "Device %s is answering after %.0f seconds of silence",
+                        dev.serial,
+                        now - self._listed_at[uid],
+                    )
                 if not self.request_config_sync(uid):
                     log.warning("Could not request settings from %s", dev.serial)
                 for cb in self.on_device_added:
                     cb(dev)
+                self._notify_topology_changed()
 
     def get_heap(self, uid: int) -> RemoteHeap | None:
         """Get the RemoteHeap for a device, or None if not API-connected."""
@@ -363,8 +403,7 @@ class DeviceGroup:
         self._custom_programs.pop(uid, None)
         self._clear_program_settings(uid)
         if not self.conn.send(build_begin_api_mode(dev.address)):
-            self._remove_device(uid)
-            self._schedule_topology_request()
+            self._drop_api_connection(uid)
             raise OSError(
                 "Saved program requested, but API reconnection failed; reconnect the device"
             )
@@ -516,6 +555,8 @@ class DeviceGroup:
         """Remove a device from tracking (preserves _end_api_sent guard)."""
         dev = self._devices.pop(uid, None)
         self._pings.pop(uid, None)
+        self._listed_at.pop(uid, None)
+        self._silent.discard(uid)
         self._heaps.pop(uid, None)
         self._led_programs.pop(uid, None)
         self._custom_programs.pop(uid, None)
@@ -525,6 +566,7 @@ class DeviceGroup:
         # If the device reappears (e.g. transient DNA glitch), we skip
         # endAPIMode since the device is likely still in API mode.
         if dev:
+            dev.ready = False
             log.info("Device removed: %s", dev.serial)
             for cb in self.on_device_removed:
                 cb(dev)
@@ -552,6 +594,9 @@ class DeviceGroup:
                 if self._uid_from_index(c.dev1_idx) and self._uid_from_index(c.dev2_idx)
             ],
         )
+        self._notify_topology_changed()
+
+    def _notify_topology_changed(self) -> None:
         for cb in self.on_topology_changed:
             cb(self.topology)
 
@@ -765,6 +810,7 @@ class DeviceGroup:
                 dev.battery_level = inc.battery_level
                 dev.battery_charging = inc.battery_charging
             else:
+                self._listed_at[uid] = time.monotonic()
                 self._devices[uid] = DeviceInfo(
                     uid=uid,
                     topology_index=inc.topology_index,
