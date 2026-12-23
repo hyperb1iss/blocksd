@@ -4,11 +4,11 @@ load a `.littlefoot` source file onto a connected Block through the running daem
 
 ## Load from the dashboard
 
-open `blocksd ui`, select a device, and find **device program** below its settings. choose a LittleFoot file, then press **load program**. selecting a file alone does not send it to the device.
+open `blocksd ui`, select a device, and open its **program** tab. choose a `.littlefoot` file, then press **load program**. selecting a file alone does not send it to the device.
 
-open **additional include files** if the program imports files outside the bundled LittleFoot library. select those files before loading. each filename must be unique, including the main source filename. the selected files must total no more than 256 KiB.
+if the program imports files outside the bundled LittleFoot library, add them under **include files** before loading. each filename must be unique, including the main source filename. the selected files must total no more than 256 KiB.
 
-compiler errors appear in the panel. error line numbers refer to the compiled source after includes are expanded and metadata defaults are added, so they may differ from the selected file's line numbers. after compilation, the status follows the upload. **upload acknowledged** means the device acknowledged the transfer; it does not establish that the application is running correctly. test the program's controls and musical output on your hardware.
+compiler errors appear under the form. error line numbers refer to the compiled source after includes are expanded and metadata defaults are added, so they may differ from the selected file's line numbers. after compilation, the status follows the upload. **uploaded** means the device acknowledged the transfer; it does not establish that the application is running correctly. test the program's controls and musical output on your hardware.
 
 ## Load from the command line
 
@@ -43,7 +43,7 @@ the compiled program and its declared heap must fit the selected device's memory
 
 ## Restore the saved program
 
-press **restore saved program** on the device page, or run:
+press **restore saved program** on the **program** tab, or run:
 
 ```bash
 blocksd program reset --device SERIAL
@@ -55,13 +55,13 @@ lighting requests cannot silently replace a custom program loaded by blocksd. re
 
 ## Diagnose lighting startup
 
-the device program panel also reports the state of blocksd's lighting renderer. **transfer details** contains byte counts and the current transfer message.
+the **program** tab also reports the state of blocksd's lighting renderer, with its size in bytes and the daemon's latest message.
 
-| State                   | Meaning                                                                                  |
-| ----------------------- | ---------------------------------------------------------------------------------------- |
-| uploading               | the device has not acknowledged the complete upload yet                                  |
-| waiting for device      | the upload was acknowledged; the renderer has not replied to its execution challenge     |
-| renderer ready          | the renderer answered the current challenge; visible output still needs a hardware check |
-| device has not answered | the renderer has not replied within the readiness window                                 |
+| State                 | Meaning                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------- |
+| uploading             | the device has not acknowledged the complete upload yet                                  |
+| waiting for the block | the upload was acknowledged; the renderer has not replied to its execution challenge     |
+| running               | the renderer answered the current challenge; visible output still needs a hardware check |
+| not answering         | the upload or the renderer's reply did not arrive in time; the message says which        |
 
 custom programs do not implement blocksd's renderer challenge, so their successful upload is reported separately. if a lighting renderer does not answer, record the device model, firmware, program status, and verbose daemon log before changing the program. an upload acknowledgement alone is not a reason to bypass the challenge.

@@ -7,9 +7,7 @@ export default function App() {
     <BlocksdProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<Studio />} />
-          <Route path="/device/:serial" element={<Studio />} />
-          <Route path="/presets" element={<Studio />} />
+          <Route path="/device/:serial/:view?" element={<Studio />} />
           <Route path="*" element={<Studio />} />
         </Routes>
       </BrowserRouter>

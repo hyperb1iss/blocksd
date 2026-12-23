@@ -48,7 +48,7 @@ typecheck:
 check-python: lint fmt-check typecheck test
 
 # Same Python, dashboard, docs and installed-package gates as CI
-check: check-python lint-web docs-build build-check
+check: check-python lint-web test-web docs-build build-check
 
 fix: lint-fix fmt
 
@@ -58,7 +58,10 @@ web-dev:
 lint-web:
     pnpm --dir web check
 
-check-web: lint-web web-build
+test-web:
+    pnpm --dir web test
+
+check-web: lint-web test-web web-build
 
 web-build:
     pnpm --dir web build

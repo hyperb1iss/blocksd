@@ -15,22 +15,26 @@ The default address is `http://localhost:9010`. The `ui` command connects to the
 
 ## Devices
 
-Select a connected device to see its battery, firmware, supported settings, and surface illustration. Lightpad touch events appear on the surface preview when the device sends them. The illustration is not an LED readback or a musical MIDI monitor.
+![The dashboard with a Lightpad Block M joined to the left of a LUMI Keys Block](/dashboard.png)
 
-Settings come from the daemon's shared metadata and device-reported ranges. MIDI modes use selectors, boolean settings use switches, and numeric settings use explicit value entry. An unavailable range leaves a setting read-only. The dashboard does not guess which settings a device program supports.
+The stage at the top draws your connected Blocks to scale and joins them at the DNA ports they report, so it matches the layout on your desk. Blocks on separate USB connections stand apart. Select a Block there or in the sidebar to open its settings, presets, and program.
 
-Opening the settings panel or pressing **refresh** requests the hardware's active factory settings. Controls populate as the device reports them.
+The lit Block is the selected one. Touches and button presses appear on the drawing when the device sends them. The colors are an illustration, not an LED readback, and the drawing is not a musical MIDI monitor.
 
-After changing a setting, wait for device confirmation. A successful send remains pending until the device reports the requested value. A disconnect, rejected value, or missing readback is shown as an error. Saving a preset captures reported values rather than an unconfirmed edit.
+Settings come from the daemon's shared metadata and device-reported ranges. MIDI modes use selectors, boolean settings use switches, and numeric settings use a slider with an exact value beside it. A slider sends its value once, when you let go of the pointer or the arrow key. A typed value sends on Enter or when you leave the field, and Escape cancels it. A number outside the device's range is not sent; the range appears under the field. An unavailable range leaves a setting read-only. The dashboard does not guess which settings a device program supports.
 
-Connection details live in a disclosure below the workspace.
+Opening a Block or pressing **refresh** requests the hardware's active factory settings. Controls populate as the device reports them.
+
+After changing a setting, wait for device confirmation. A successful send remains pending until the device reports the requested value. A rejected value or missing readback is shown as an error, and the control returns to the last value the device reported. Saving a preset captures reported values rather than an unconfirmed edit.
+
+The daemon status at the bottom of the sidebar opens the version and address.
 
 ## Presets
 
-Save a named snapshot from a device's settings panel. Only writable settings with valid reported values are saved; the dashboard reports any excluded settings. The presets page lists saved setups, including those belonging to disconnected devices.
+Save a named snapshot from a device's **presets** tab. Only writable settings with valid reported values are saved; the dashboard reports any excluded settings. The presets page lists saved setups, including those belonging to disconnected devices.
 
 - **Apply** sends a snapshot to its original device and waits for setting readback.
-- **Restore on USB reconnect** selects the preset for the next USB connection or daemon start. Enabling it does not immediately change settings. Only one preset per device can be selected.
+- **Apply on connect** selects the preset for the next USB connection or daemon start. Enabling it does not immediately change settings. Only one preset per device can be selected.
 - **Export** downloads a JSON file; **import** validates that file and creates a separate preset. Imported presets have automatic restoration disabled.
 - **Delete** removes the saved snapshot without changing the device's current settings.
 

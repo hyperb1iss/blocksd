@@ -32,7 +32,7 @@ just check-python       # backend checks, no hardware needed
 just test               # all Python tests
 just test-mod protocol  # one test directory
 just web-dev            # dashboard with /ws proxied to localhost:9010
-just check-web          # dashboard lint, types and production build
+just check-web          # dashboard lint, tests, types and production build
 just docs-dev           # documentation preview
 just docs-build         # documentation production build
 just build-check        # build and verify the installed distribution

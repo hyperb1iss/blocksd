@@ -1,11 +1,23 @@
 @import "tailwindcss";
-@import "./layout.css";
-@import "./hardware.css";
-@import "./settings.css";
-@import "./presets.css";
-@import "./programs.css";
-@import "./responsive.css";
+@import "./controls.css";
+@import "./shell.css";
+@import "./rig.css";
+@import "./device.css";
 
+/* SilkCircuit Neon. The daemon also runs offline, so both faces ship with it. */
+@font-face {
+  font-family: "Inter Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2")
+    format("woff2");
+}
 @theme {
   --color-purple: #e135ff;
   --color-cyan: #80ffea;
@@ -17,79 +29,60 @@
   --color-panel: #12101a;
   --color-surface: #1a162a;
   --color-elevated: #221e32;
-  --color-text: #f5f2fa;
-  --color-muted: #aaa2ba;
-  --color-subtle: #847992;
-  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+  --color-line: #2a2440;
+  --color-edge: #6a5c96;
+  --color-text: #f8f8f2;
+  --color-muted: #a99fc4;
+  --font-ui: "Inter Variable", Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
 }
 :root {
   color-scheme: dark;
-  --border: #30293e;
-  --font-ui: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-}
-* {
-  box-sizing: border-box;
+  accent-color: var(--color-purple);
+  --motion: 0s;
 }
 body {
   margin: 0;
   background: var(--color-panel);
   color: var(--color-text);
-  font-family: var(--font-ui);
+  font: 400 14px / 1.5 var(--font-ui);
   -webkit-font-smoothing: antialiased;
-  font-size: 14px;
 }
-button,
-input,
-select {
-  font: inherit;
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
 }
-button,
+h2 {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+}
+code,
+output,
+dd {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
 a,
-input {
-  -webkit-tap-highlight-color: transparent;
-}
-button {
-  cursor: pointer;
-}
-button:disabled,
-input:disabled,
-select:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-a {
-  text-decoration: none;
-  color: inherit;
-}
 button,
-a,
 input,
 select,
-summary {
-  outline-offset: 4px;
+summary,
+label {
+  -webkit-tap-highlight-color: transparent;
 }
 :focus-visible {
   outline: 2px solid var(--color-cyan);
-}
-input,
-select {
-  border: 1px solid #51445f;
-  border-radius: 6px;
-  background: var(--color-void);
-  color: var(--color-text);
-  padding: 11px 12px;
-  min-width: 0;
-}
-input::placeholder {
-  color: #91869f;
-}
-button {
-  transition:
-    background 0.15s,
-    border-color 0.15s,
-    color 0.15s;
+  outline-offset: 3px;
 }
 ::selection {
-  background: #e135ff50;
-  color: white;
+  background: var(--color-purple);
+  color: var(--color-void);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --motion: 0.15s;
+  }
 }
