@@ -16,6 +16,7 @@ depends=(
     'python-pydantic>=2.13.5'
     'python-websockets>=17.2'
 )
+optdepends=('python-dbus-fast>=5.2.0: system tray (blocksd tray)')
 makedepends=(
     'cmake'
     'git'

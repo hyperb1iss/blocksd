@@ -50,7 +50,7 @@ The source of truth for Python tool versions is `uv.lock`, including the local R
 
 Use `just fix` for Python lint fixes and formatting, `pnpm --dir web format` for the dashboard, and `just fmt-docs` for documentation. Formatting is explicit; normal checks do not rewrite source.
 
-The status, LED, config, and UI commands connect to the running daemon. LED frame acceptance does not establish visible output; configuration writes require device readback before the CLI reports confirmation. Timing fields in DaemonConfig are parsed but not forwarded to the topology runtime. Keep documentation and release notes explicit about these limitations.
+The status, LED, config, and UI commands connect to the running daemon. LED frame acceptance does not establish visible output; configuration writes require device readback before the CLI reports confirmation. Keep documentation and release notes explicit about these limitations.
 
 ## Architecture
 
