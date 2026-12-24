@@ -735,6 +735,8 @@ class DeviceGroup:
     def on_device_version(self, topology_index: int, version: str) -> None:
         uid = self._uid_from_index(topology_index)
         version = version.partition("\x00")[0]
+        if not version:
+            return  # a joined Block lists its neighbors too, without their versions
         if not version.isprintable():
             log.debug(
                 "Ignoring non-text firmware version from index %d: %r", topology_index, version
