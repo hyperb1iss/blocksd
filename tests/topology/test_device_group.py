@@ -150,6 +150,21 @@ def _build_button_packet(
     return ROLI_SYSEX_HEADER + bytes([device_index | 0x40]) + payload + bytes([checksum, 0xF7])
 
 
+def _build_version_packet(sender: int, about: int, version: str) -> bytes:
+    """Build a fake firmware version packet that one device sends about another."""
+    w = Packed7BitWriter(64)
+    w.write_bits(5000, BitSize.PACKET_TIMESTAMP)
+    w.write_bits(MessageFromDevice.DEVICE_VERSION, BitSize.MESSAGE_TYPE)
+    w.write_bits(about, BitSize.TOPOLOGY_INDEX)
+    w.write_bits(len(version), 7)
+    for ch in version:
+        w.write_bits(ord(ch), 7)
+
+    payload = w.get_data()
+    checksum = calculate_checksum(payload)
+    return ROLI_SYSEX_HEADER + bytes([sender | 0x40]) + payload + bytes([checksum, 0xF7])
+
+
 def _build_touch_packet(device_index: int) -> bytes:
     """Build a fake touch start packet."""
     w = Packed7BitWriter(64)
@@ -276,6 +291,23 @@ class TestTopologyHandling:
         # Observed from a Lightpad Block M over the version message.
         group.on_device_version(0, "\x02\x02\t \x14\x05\x042")
         assert dev.version == "1.3.9"
+
+    def test_a_blank_version_from_a_joined_block_keeps_the_keyboard_lit(self) -> None:
+        """A Lightpad that enters API mode lists the LUMI beside it with no version."""
+        conn = MockMidiConnection()
+        group = DeviceGroup(conn)
+        serials = ["LKB0000000000000", "LPM0000000000000"]
+        group._handle_serial_response(_build_serial_response(serials[0]))
+        group._process_message(_build_topology_packet(serials, [(0, 0, 1, 0)]))
+        group._process_message(_build_ack_packet(0, counter=0))
+        lumi = group.topology.devices[0].uid
+        group._process_message(_build_version_packet(0, 0, "1.3.9\x00"))
+        assert group.set_key_led_data(lumi, bytes(48))
+
+        group._process_message(_build_version_packet(1, 0, "\x00"))
+
+        assert group.topology.devices[0].version == "1.3.9"
+        assert group.set_key_led_data(lumi, bytes(48))
 
 
 class TestACKHandling:
