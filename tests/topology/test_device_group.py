@@ -150,6 +150,22 @@ def _build_button_packet(
     return ROLI_SYSEX_HEADER + bytes([device_index | 0x40]) + payload + bytes([checksum, 0xF7])
 
 
+def _build_touch_packet(device_index: int) -> bytes:
+    """Build a fake touch start packet."""
+    w = Packed7BitWriter(64)
+    w.write_bits(5000, BitSize.PACKET_TIMESTAMP)
+    w.write_bits(MessageFromDevice.TOUCH_START, BitSize.MESSAGE_TYPE)
+    w.write_bits(0, BitSize.TIMESTAMP_OFFSET)
+    w.write_bits(0, BitSize.TOUCH_INDEX)
+    w.write_bits(2048, BitSize.TOUCH_X)
+    w.write_bits(2048, BitSize.TOUCH_Y)
+    w.write_bits(100, BitSize.TOUCH_Z)
+
+    payload = w.get_data()
+    checksum = calculate_checksum(payload)
+    return ROLI_SYSEX_HEADER + bytes([device_index | 0x40]) + payload + bytes([checksum, 0xF7])
+
+
 # ── Tests ─────────────────────────────────────────────────────────────────────
 
 
@@ -311,6 +327,22 @@ class TestACKHandling:
         conn.sent.clear()
         assert group.set_led_data(next(iter(group._devices)), grid.heap_data)
         assert conn.sent, "expected LED data write to be sent immediately"
+
+    def test_upload_skips_packet_zero_when_a_touch_arrives_before_the_first_ack(self) -> None:
+        """A Lightpad M drops a packet numbered 0, and then its program never runs."""
+        conn = MockMidiConnection()
+        group = DeviceGroup(conn)
+        group._handle_serial_response(_build_serial_response("LPM0000000000000"))
+        group._process_message(_build_topology_packet(["LPM0000000000000"]))
+        group._process_message(_build_touch_packet(0))
+        assert group.topology.devices[0].ready
+
+        grid = LEDGrid()
+        grid.fill(RED)
+        conn.sent.clear()
+        assert group.set_led_data(next(iter(group._devices)), grid.heap_data)
+
+        assert [_decode_packet_index(packet) for packet in conn.sent] == [1, 2]
 
     def test_set_led_data_rejects_lumi_bitmap_frames(self) -> None:
         conn = MockMidiConnection()

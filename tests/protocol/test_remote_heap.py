@@ -82,7 +82,7 @@ class TestRemoteHeapInit:
 
     def test_initial_packet_index(self):
         heap = RemoteHeap(10)
-        assert heap.packet_index == 0
+        assert heap.packet_index == 1
 
 
 class TestSetBytes:
@@ -143,14 +143,14 @@ class TestSendChanges:
         heap.set_bytes(0, b"\xff")
         p0 = heap.send_changes(0, now=0.0)
         assert p0 is not None
-        assert _decode_packet_index(p0) == 0
+        assert _decode_packet_index(p0) == 1
 
         # ACK so we can send more
-        heap.handle_ack(0)
+        heap.handle_ack(1)
         heap.set_bytes(1, b"\xfe")
         p1 = heap.send_changes(0, now=1.0)
         assert p1 is not None
-        assert _decode_packet_index(p1) == 1
+        assert _decode_packet_index(p1) == 2
 
     def test_tracks_in_flight(self):
         heap = RemoteHeap(10)
@@ -203,7 +203,7 @@ class TestHandleAck:
         heap.set_bytes(0, b"\xff")
         heap.send_changes(0, now=0.0)
         assert heap.in_flight_count == 1
-        assert heap.handle_ack(0)
+        assert heap.handle_ack(1)
         assert heap.in_flight_count == 0
 
     def test_ack_unknown_index_returns_false(self):
@@ -227,30 +227,41 @@ class TestHandleAck:
         heap.set_bytes(0, b"\xff")
         heap.send_changes(0, now=0.0)
 
-        assert heap.handle_ack(0)
+        assert heap.handle_ack(1)
+        assert not heap.handle_ack(1)
+
+    def test_ack_of_the_starting_counter_leaves_an_upload_alone(self):
+        """A device answers a ping with counter 0 until it accepts a packet."""
+        heap = RemoteHeap(10)
+        heap.set_bytes(0, b"\xff")
+        heap.send_changes(0, now=0.0)
+
         assert not heap.handle_ack(0)
+        assert heap.in_flight_count == 1
+        assert heap.handle_ack(1)
+        assert not heap.is_dirty
 
     def test_ack_confirms_device_state(self):
         heap = RemoteHeap(10)
         heap.set_bytes(0, b"\xff\xfe")
         heap.send_changes(0, now=0.0)
-        heap.handle_ack(0)
+        heap.handle_ack(1)
         # After ACK, target matches confirmed state — not dirty
         assert not heap.is_dirty
 
     def test_ack_confirms_all_up_to_index(self):
-        """ACK for index N confirms messages 0..N."""
+        """ACK for index N confirms every message up to N."""
         heap = RemoteHeap(20)
         heap.set_bytes(0, b"\x01")
-        heap.send_changes(0, now=0.0)  # index 0
+        heap.send_changes(0, now=0.0)  # index 1
         heap.set_bytes(1, b"\x02")
-        heap.send_changes(0, now=0.1)  # index 1
+        heap.send_changes(0, now=0.1)  # index 2
         heap.set_bytes(2, b"\x03")
-        heap.send_changes(0, now=0.2)  # index 2
+        heap.send_changes(0, now=0.2)  # index 3
 
         assert heap.in_flight_count == 3
-        # ACK index 1 → confirms 0 and 1
-        heap.handle_ack(1)
+        # ACK index 2 → confirms 1 and 2
+        heap.handle_ack(2)
         assert heap.in_flight_count == 1
 
     def test_ack_allows_new_sends(self):
@@ -352,14 +363,14 @@ class TestReset:
         heap.reset()
         assert heap.target == b"\x00" * 10
         assert heap.in_flight_count == 0
-        assert heap.packet_index == 0
+        assert heap.packet_index == 1
         assert not heap.is_dirty
 
     def test_reset_device_state(self):
         heap = RemoteHeap(10)
         heap.set_bytes(0, b"\xff")
         heap.send_changes(0, now=0.0)
-        heap.handle_ack(0)
+        heap.handle_ack(1)
         # Device state is confirmed — now reset it
         heap.reset_device_state()
         assert heap.in_flight_count == 0
@@ -417,7 +428,7 @@ class TestIntegration:
         assert heap.in_flight_count == 1
 
         # ACK confirms
-        heap.handle_ack(0)
+        heap.handle_ack(1)
         assert heap.in_flight_count == 0
         assert not heap.is_dirty
 
@@ -429,7 +440,7 @@ class TestIntegration:
         # Should be a smaller packet (only 2 bytes changed)
         assert len(p2) < len(p1)
 
-        heap.handle_ack(1)
+        heap.handle_ack(2)
         assert not heap.is_dirty
 
     def test_reconnect_cycle(self):
@@ -437,7 +448,7 @@ class TestIntegration:
         heap = RemoteHeap(10)
         heap.set_bytes(0, b"\xaa\xbb\xcc")
         heap.send_changes(0, now=0.0)
-        heap.handle_ack(0)
+        heap.handle_ack(1)
 
         # Device reconnects — state unknown
         heap.reset_device_state()
