@@ -69,9 +69,7 @@ class RemoteHeap:
         self._target = bytearray(size)
         self._transfer_target: bytes | None = None
         self._messages: deque[_InFlightMessage] = deque()
-        self._packet_index: int = 0
         self._last_packet_index_received: int = 0
-        self._has_received_ack = False
 
     @property
     def size(self) -> int:
@@ -109,7 +107,16 @@ class RemoteHeap:
 
     @property
     def packet_index(self) -> int:
-        return self._packet_index
+        """Number for the next packet: one past the newest sent or acknowledged.
+
+        A device entering API mode counts from 0 and skips a packet that repeats
+        its counter. Starting at 0 would lose the head of the first upload, while
+        ACKs for later packets still confirm all of it.
+        """
+        previous = (
+            self._messages[-1].packet_index if self._messages else self._last_packet_index_received
+        )
+        return (previous + 1) & _COUNTER_MASK
 
     def reset(self) -> None:
         """Reset all state — device becomes unknown, target zeroed."""
@@ -118,9 +125,7 @@ class RemoteHeap:
         self._device_state = [_UNKNOWN] * self._size
         self._target = bytearray(self._size)
         self._messages.clear()
-        self._packet_index = 0
         self._last_packet_index_received = 0
-        self._has_received_ack = False
 
     def reset_device_state(self) -> None:
         """Mark all device bytes as unknown (e.g., after reconnect).
@@ -131,9 +136,6 @@ class RemoteHeap:
         self._generation += 1
         self._device_state = [_UNKNOWN] * self._size
         self._messages.clear()
-        self._packet_index = (
-            (self._last_packet_index_received + 1) & _COUNTER_MASK if self._has_received_ack else 0
-        )
 
     def set_bytes(self, offset: int, data: bytes | bytearray) -> None:
         """Update target heap at offset."""
@@ -169,13 +171,7 @@ class RemoteHeap:
             self._transfer_target = None
             return None
 
-        if self._messages:
-            packet_index = self._packet_index
-        elif self._has_received_ack:
-            packet_index = (self._last_packet_index_received + 1) & _COUNTER_MASK
-        else:
-            packet_index = self._packet_index
-
+        packet_index = self.packet_index
         result_state = bytearray(expected)
         builder = HostPacketBuilder(max_bytes=MAX_PACKET_BYTES)
         builder.write_sysex_header(device_index)
@@ -200,7 +196,6 @@ class RemoteHeap:
                 last_send_time=now,
             )
         )
-        self._packet_index = (packet_index + 1) & _COUNTER_MASK
         if is_complete:
             self._transfer_target = None
         return packet
@@ -214,11 +209,10 @@ class RemoteHeap:
         device-wide host packet counter. Returns True if the ACK matched an
         in-flight message.
         """
-        if self._has_received_ack and packet_index == self._last_packet_index_received:
+        if packet_index == self._last_packet_index_received:
             return False
 
         self._last_packet_index_received = packet_index
-        self._has_received_ack = True
 
         match_index = -1
         for index, msg in enumerate(self._messages):
@@ -234,12 +228,6 @@ class RemoteHeap:
             msg = self._messages.popleft()
             for i, b in enumerate(msg.result_state):
                 self._device_state[i] = b
-
-        self._packet_index = (
-            (self._messages[-1].packet_index + 1) & _COUNTER_MASK
-            if self._messages
-            else (self._last_packet_index_received + 1) & _COUNTER_MASK
-        )
         return True
 
     def get_retransmit(self, now: float | None = None) -> bytes | None:
